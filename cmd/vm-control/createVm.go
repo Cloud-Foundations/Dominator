@@ -182,13 +182,15 @@ func approximateImageUsage(imageName string) (uint64, error) {
 	return imageUnits << *roundupPower, nil
 }
 
-// approximateVolumesForCreateRequest will make a modified copy of a VmInfo,
-// filling in approximate volume sizes. This may be used for placement
-// decisions.
+// approximateVolumesForCreateRequest will make a modified copy of
+// request.VmInfo, filling in approximate volume sizes. This may be used for
+// placement decisions.
 func approximateVolumesForCreateRequest(
-	vmInfo hyper_proto.VmInfo) (*hyper_proto.VmInfo, error) {
-	vmInfo.Volumes = make([]hyper_proto.Volume, 1, len(secondaryVolumeSizes)+1)
-	for _, volume := range vmInfo.Volumes[1:] {
+	request hyper_proto.CreateVmRequest) (*hyper_proto.VmInfo, error) {
+	vmInfo := request.VmInfo
+	vmInfo.Volumes = make([]hyper_proto.Volume, 1,
+		len(request.SecondaryVolumes)+1)
+	for _, volume := range request.SecondaryVolumes {
 		vmInfo.Volumes = append(vmInfo.Volumes, hyper_proto.Volume{
 			Size: volume.Size,
 		})
@@ -334,7 +336,8 @@ func createVm(logger log.DebugLogger) error {
 	if err := validateVmCreateRequest(&request.CreateVmRequest); err != nil {
 		return err
 	}
-	tmpVmInfo, err := approximateVolumesForCreateRequest(request.VmInfo)
+	tmpVmInfo, err := approximateVolumesForCreateRequest(
+		request.CreateVmRequest)
 	if err != nil {
 		return err
 	}
