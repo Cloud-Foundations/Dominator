@@ -184,7 +184,7 @@ func createVMs(logger log.DebugLogger) error {
 	if err := validateVMsCreateRequest(requests); err != nil {
 		return err
 	}
-	tmpVmInfo, err := approximateVolumesForCreateRequest(requests[0].VmInfo)
+	tmpVmInfo, err := approximateVolumesForCreateRequest(requests[0])
 	if err != nil {
 		return err
 	}
