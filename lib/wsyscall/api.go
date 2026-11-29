@@ -105,6 +105,10 @@ func GetFileDescriptorLimit() (uint64, uint64, error) {
 	return getFileDescriptorLimit()
 }
 
+func Getrusage(who int, rusage *Rusage) error {
+	return getrusage(who, rusage)
+}
+
 func Ioctl(fd int, request, argp uintptr) error {
 	return ioctl(fd, request, argp)
 }
@@ -126,8 +130,16 @@ func Mount(source string, target string, fstype string, flags uintptr,
 	return mount(source, target, fstype, flags, data)
 }
 
-func Getrusage(who int, rusage *Rusage) error {
-	return getrusage(who, rusage)
+// PivotRoot moves the root file-system of the current OS thread to the
+// directory specified by newRoot and unmounts the old root file-system.
+// This should usually be called after UnshareMountNamespace and before
+// syscall.Exec.
+// If newRoot is the empty string or "/", no action is taken.
+func PivotRoot(newRoot string) error {
+	if newRoot == "" || newRoot == "/" {
+		return nil
+	}
+	return pivotRoot(newRoot)
 }
 
 func Reboot() error {
@@ -180,7 +192,7 @@ func Statfs(path string, buf *Statfs_t) error {
 }
 
 func Sync() error {
-	return sync()
+	return syncFunc()
 }
 
 func Unmount(target string, flags int) error {
