@@ -231,13 +231,14 @@ func pivotRoot(newRoot string) error {
 		return err
 	}
 	if err := syscall.PivotRoot(newRoot, oldRoot); err != nil {
-		return err
+		return fmt.Errorf("error pivoting: %s <-> %s: %s",
+			newRoot, oldRoot, err)
 	}
 	if err := os.Chdir("/"); err != nil {
 		return err
 	}
 	if err := syscall.Unmount(pivotDirname, syscall.MNT_DETACH); err != nil {
-		return err
+		return fmt.Errorf("error unmounting: %s: %s", pivotDirname, err)
 	}
 	if err := os.Remove(pivotDirname); err != nil {
 		return err
