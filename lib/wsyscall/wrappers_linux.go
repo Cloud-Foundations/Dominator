@@ -12,9 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -215,6 +217,35 @@ func mount(source string, target string, fstype string, flags uintptr,
 	return syscall.Mount(source, target, fstype, linuxFlags, data)
 }
 
+func pivotRoot(newRoot string) error {
+	err := syscall.Mount(newRoot, newRoot, "", syscall.MS_BIND|syscall.MS_REC,
+		"")
+	if err != nil {
+		return fmt.Errorf("error self-mounting: %s: %s", newRoot, err)
+	}
+	// TODO(rgooch): find a better way to create a mount point that is unique
+	// across multiple concurrent processes.
+	pivotDirname := fmt.Sprintf("/.pivot_root.%d", time.Now().UnixNano())
+	oldRoot := filepath.Join(newRoot, pivotDirname)
+	if err := os.MkdirAll(oldRoot, 0700); err != nil {
+		return err
+	}
+	if err := syscall.PivotRoot(newRoot, oldRoot); err != nil {
+		return fmt.Errorf("error pivoting: %s <-> %s: %s",
+			newRoot, oldRoot, err)
+	}
+	if err := os.Chdir("/"); err != nil {
+		return err
+	}
+	if err := syscall.Unmount(pivotDirname, syscall.MNT_DETACH); err != nil {
+		return fmt.Errorf("error unmounting: %s: %s", pivotDirname, err)
+	}
+	if err := os.Remove(pivotDirname); err != nil {
+		return err
+	}
+	return nil
+}
+
 func reboot() error {
 	return syscall.Reboot(syscall.LINUX_REBOOT_CMD_RESTART)
 }
@@ -310,7 +341,7 @@ func unshareMountNamespace() error {
 	return nil
 }
 
-func sync() error {
+func syncFunc() error {
 	syscall.Sync()
 	return nil
 }

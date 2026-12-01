@@ -87,6 +87,10 @@ func mount(source string, target string, fstype string, flags uintptr,
 	return syscall.ENOTSUP
 }
 
+func pivotRoot(newRoot string) error {
+	return syscall.ENOTSUP
+}
+
 func reboot() error {
 	return syscall.ENOTSUP
 }
@@ -119,7 +123,7 @@ func statfs(path string, buf *Statfs_t) error {
 	return syscall.ENOTSUP
 }
 
-func sync() error {
+func syncFunc() error {
 	return syscall.ENOTSUP
 }
 

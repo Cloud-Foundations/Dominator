@@ -96,6 +96,8 @@ var subcommands = []commands.Command{
 	{"process-manifest", "manifestDir rootDir", 2, 2,
 		processManifestSubcommand},
 	{"replace-idle-slaves", "", 0, 0, replaceIdleSlavesSubcommand},
+	{"run-with-new-proc", "chroot programme [args...]", 2, -1,
+		runWithNewProcSubcommand},
 	{"start-auto-builds", "", 0, 0, startAutoBuildsSubcommand},
 }
 
