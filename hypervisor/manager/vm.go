@@ -338,6 +338,15 @@ func (m *Manager) acknowledgeVm(ipAddr net.IP,
 
 func (m *Manager) addVmVolumes(ipAddr net.IP, authInfo *srpc.AuthInformation,
 	volumeSizes []uint64) error {
+	volumes := make([]proto.Volume, 0, len(volumeSizes))
+	for _, size := range volumeSizes {
+		volumes = append(volumes, proto.Volume{Size: size})
+	}
+	return m.addVmVolumesFull(ipAddr, authInfo, volumes)
+}
+
+func (m *Manager) addVmVolumesFull(ipAddr net.IP,
+	authInfo *srpc.AuthInformation, volumes []proto.Volume) error {
 	vm, err := m.getVmLockAndAuth(ipAddr, true, authInfo, nil)
 	if err != nil {
 		return err
@@ -351,9 +360,14 @@ func (m *Manager) addVmVolumes(ipAddr net.IP, authInfo *srpc.AuthInformation,
 	if vm.State != proto.StateStopped {
 		return errors.New("VM is not stopped")
 	}
-	volumes := make([]proto.Volume, 0, len(volumeSizes))
-	for _, size := range volumeSizes {
-		volumes = append(volumes, proto.Volume{Size: size})
+	// Strip volume fields we don't support.
+	for index, volume := range volumes {
+		volumes[index] = proto.Volume{
+			DFM:       volume.DFM,
+			Interface: volume.Interface,
+			Size:      volume.Size,
+			Type:      volume.Type,
+		}
 	}
 	volumeDirectories, err := vm.manager.getVolumeDirectories(proto.Volume{},
 		volumes, vm.SpreadVolumes, nil)
@@ -367,6 +381,7 @@ func (m *Manager) addVmVolumes(ipAddr net.IP, authInfo *srpc.AuthInformation,
 			os.Remove(volumeLocation.DirectoryToCleanup)
 		}
 	}()
+	qemuImgPath := filepath.Join(vm.getVirtualiserBinaryDirectory(), "qemu-img")
 	for index, volumeDirectory := range volumeDirectories {
 		dirname := filepath.Join(volumeDirectory, vm.ipAddress)
 		filename := filepath.Join(dirname, indexToName(len(vm.Volumes)+index))
@@ -377,14 +392,9 @@ func (m *Manager) addVmVolumes(ipAddr net.IP, authInfo *srpc.AuthInformation,
 		if err := os.MkdirAll(dirname, fsutil.DirPerms); err != nil {
 			return err
 		}
-		cFlags := os.O_CREATE | os.O_EXCL | os.O_RDWR
-		file, err := os.OpenFile(filename, cFlags, fsutil.PrivateFilePerms)
+		err := copyVolume(filename, qemuImgPath, nil, &volumes[index],
+			len(vm.Volumes)+index, false, vm.logger)
 		if err != nil {
-			return err
-		} else {
-			file.Close()
-		}
-		if err := setVolumeSize(filename, volumeSizes[index]); err != nil {
 			return err
 		}
 		volumeLocations = append(volumeLocations, volumeLocation)
