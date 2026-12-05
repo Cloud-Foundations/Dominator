@@ -33,6 +33,11 @@ func AddVmVolumes(client srpc.ClientI, ipAddress net.IP, sizes []uint64) error {
 	return addVmVolumes(client, ipAddress, sizes)
 }
 
+func AddVmVolumesFull(client srpc.ClientI, ipAddress net.IP,
+	volumes []proto.Volume) error {
+	return addVmVolumesFull(client, ipAddress, volumes)
+}
+
 func BecomePrimaryVmOwner(client srpc.ClientI, ipAddress net.IP) error {
 	return becomePrimaryVmOwner(client, ipAddress)
 }

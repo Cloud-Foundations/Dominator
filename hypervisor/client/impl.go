@@ -41,6 +41,20 @@ func addVmVolumes(client srpc.ClientI, ipAddress net.IP, sizes []uint64) error {
 	return errors.New(reply.Error)
 }
 
+func addVmVolumesFull(client srpc.ClientI, ipAddress net.IP,
+	volumes []proto.Volume) error {
+	request := proto.AddVmVolumesRequest{
+		IpAddress: ipAddress,
+		Volumes:   volumes,
+	}
+	var reply proto.AddVmVolumesResponse
+	err := client.RequestReply("Hypervisor.AddVmVolumes", request, &reply)
+	if err != nil {
+		return err
+	}
+	return errors.New(reply.Error)
+}
+
 func becomePrimaryVmOwner(client srpc.ClientI, ipAddress net.IP) error {
 	request := proto.BecomePrimaryVmOwnerRequest{ipAddress}
 	var reply proto.BecomePrimaryVmOwnerResponse
