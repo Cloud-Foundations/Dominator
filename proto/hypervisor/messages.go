@@ -78,7 +78,8 @@ type AddressList []Address
 
 type AddVmVolumesRequest struct {
 	IpAddress   net.IP
-	VolumeSizes []uint64
+	VolumeSizes []uint64 // Deprecated. Ignored if Volumes specified.
+	Volumes     []Volume
 }
 
 type AddVmVolumesResponse struct {

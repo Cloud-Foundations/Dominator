@@ -164,6 +164,11 @@ func (m *Manager) AddVmVolumes(ipAddr net.IP,
 	return m.addVmVolumes(ipAddr, authInfo, volumeSizes)
 }
 
+func (m *Manager) AddVmVolumesFull(ipAddr net.IP,
+	authInfo *srpc.AuthInformation, volumes []proto.Volume) error {
+	return m.addVmVolumesFull(ipAddr, authInfo, volumes)
+}
+
 func (m *Manager) BecomePrimaryVmOwner(ipAddr net.IP,
 	authInfo *srpc.AuthInformation) error {
 	return m.becomePrimaryVmOwner(ipAddr, authInfo)
