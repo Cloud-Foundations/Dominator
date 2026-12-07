@@ -170,6 +170,7 @@ func newManager(startOptions StartOptions) (*Manager, error) {
 		}
 		if err := vmInfo.scanStorage(); err != nil {
 			vmInfo.logger.Printf("failed to scan storage: %s\n", err)
+			vmInfo.setState(proto.StateFailedToStart)
 			continue
 		}
 		if _, err := vmInfo.startManaging(0, false, false); err != nil {
