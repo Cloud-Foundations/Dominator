@@ -21,6 +21,9 @@ type StringList []string
 // A StringToRuneMap satisfies the standard library flag.Value interface.
 type StringToRuneMap map[string]rune
 
+// A StringToUintMap satisfies the standard library flag.Value interface.
+type StringToUintMap map[string]uint
+
 // A StringSet is a map of string keys that satisfies the standard library
 // flag.Value interface.
 type StringSet map[string]struct{}
