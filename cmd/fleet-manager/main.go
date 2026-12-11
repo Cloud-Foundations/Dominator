@@ -16,6 +16,7 @@ import (
 	"github.com/Cloud-Foundations/Dominator/fleetmanager/topology"
 	"github.com/Cloud-Foundations/Dominator/lib/constants"
 	"github.com/Cloud-Foundations/Dominator/lib/flags/loadflags"
+	"github.com/Cloud-Foundations/Dominator/lib/flagutil"
 	"github.com/Cloud-Foundations/Dominator/lib/fsutil"
 	"github.com/Cloud-Foundations/Dominator/lib/json"
 	"github.com/Cloud-Foundations/Dominator/lib/log"
@@ -49,7 +50,14 @@ var (
 		"URL of Git repository containing repository")
 	variablesDir = flag.String("variablesDir", "",
 		"Name of local variables directory or directory in Git repository")
+	perUserConcurrentCallLimits flagutil.StringToUintMap
 )
+
+func init() {
+	flag.Var(&perUserConcurrentCallLimits, "perUserConcurrentCallLimits",
+		"Per-user concurrent call limits as Method:limit,... (0: no limit)"+
+			" overriding the default of 1 for GetMachineInfo and GetUpdates")
+}
 
 func doCheck(logger log.DebugLogger) {
 	topo, err := topology.LoadWithParams(topology.Params{
@@ -139,7 +147,8 @@ func main() {
 		logger.Fatalf("Cannot create allocation manager: %s\n", err)
 	}
 	rpcHtmlWriter, err := rpcd.Setup(
-		rpcd.Config{},
+		rpcd.Config{
+			PerUserConcurrentCallLimits: perUserConcurrentCallLimits},
 		rpcd.Params{
 			AllocationManager:  allocationManager,
 			HypervisorsManager: hyperManager,
