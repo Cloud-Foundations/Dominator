@@ -76,7 +76,7 @@ func (triggers *Triggers) Compile() error {
 }
 
 // Clone will return a shallow copy of the triggers, with separate internal
-// state for matching.
+// state for matching. If triggers is nil, nil is returned.
 func (triggers *Triggers) Clone() *Triggers {
 	return triggers.clone()
 }

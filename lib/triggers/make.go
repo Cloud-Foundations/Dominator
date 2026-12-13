@@ -9,6 +9,9 @@ func newTriggers() *Triggers {
 }
 
 func (triggers *Triggers) clone() *Triggers {
+	if triggers == nil {
+		return nil
+	}
 	newTriggers := *triggers
 	return &newTriggers
 }
