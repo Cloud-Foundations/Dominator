@@ -135,8 +135,12 @@ func syncTimeout(timeout time.Duration) error {
 func waitForDeviceEventsProcessed(timeout time.Duration) error {
 	cmd := exec.Command("udevadm", "settle")
 	if timeout >= 0 {
+		timeoutSeconds := int64(timeout.Seconds())
+		if timeoutSeconds < 1 {
+			timeoutSeconds = 1
+		}
 		cmd.Args = append(cmd.Args,
-			"-t", fmt.Sprintf("%d", int64(timeout.Seconds())))
+			"-t", fmt.Sprintf("%d", timeoutSeconds))
 	}
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("udevadm settle: %s: %s",
