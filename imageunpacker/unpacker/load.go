@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Foundations/Dominator/lib/log"
+	"github.com/Cloud-Foundations/Dominator/lib/osutil"
 )
 
 const (
@@ -54,6 +55,9 @@ func load(baseDir string, imageServerAddress string, logger log.DebugLogger) (
 		u.pState.Devices[deviceName] = device
 	}
 	// Set up streams.
+	if err := osutil.WaitForDeviceEventsProcessed(-1); err != nil {
+		logger.Println(err)
+	}
 	for streamName := range u.pState.ImageStreams {
 		if _, err := u.setupStream(streamName); err != nil {
 			return nil, err

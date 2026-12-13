@@ -21,6 +21,7 @@ import (
 	"github.com/Cloud-Foundations/Dominator/lib/objectcache"
 	"github.com/Cloud-Foundations/Dominator/lib/objectserver"
 	objectclient "github.com/Cloud-Foundations/Dominator/lib/objectserver/client"
+	"github.com/Cloud-Foundations/Dominator/lib/osutil"
 	"github.com/Cloud-Foundations/Dominator/lib/srpc"
 	unpackproto "github.com/Cloud-Foundations/Dominator/proto/imageunpacker"
 	subproto "github.com/Cloud-Foundations/Dominator/proto/sub"
@@ -229,18 +230,8 @@ func (stream *streamManagerState) mkfs(fs *filesystem.FileSystem,
 	stream.unpacker.rwMutex.RLock()
 	device := stream.unpacker.pState.Devices[stream.streamInfo.DeviceId]
 	stream.unpacker.rwMutex.RUnlock()
-	// udev has a bug where the partition device node is created and sometimes
-	// is removed and then created again. Based on experiments the device node
-	// is gone for ~15 milliseconds. Wait long enough since the partition was
-	// created to hopefully never encounter this race again.
-	if !device.partitionTimestamp.IsZero() {
-		timeSincePartition := time.Since(device.partitionTimestamp)
-		if timeSincePartition < time.Second {
-			sleepTime := time.Second - timeSincePartition
-			logger.Printf("sleeping %s to work around udev race\n",
-				format.Duration(sleepTime))
-			time.Sleep(sleepTime)
-		}
+	if err := osutil.WaitForDeviceEventsProcessed(-1); err != nil {
+		logger.Println(err)
 	}
 	partitionPath, err := getPartition(filepath.Join("/dev", device.DeviceName))
 	if err != nil {

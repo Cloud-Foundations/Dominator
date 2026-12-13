@@ -12,6 +12,7 @@ import (
 	"github.com/Cloud-Foundations/Dominator/lib/log"
 	"github.com/Cloud-Foundations/Dominator/lib/log/prefixlogger"
 	libnet "github.com/Cloud-Foundations/Dominator/lib/net"
+	"github.com/Cloud-Foundations/Dominator/lib/osutil"
 	"github.com/Cloud-Foundations/Dominator/lib/wsyscall"
 	proto "github.com/Cloud-Foundations/Dominator/proto/hypervisor"
 )
@@ -118,7 +119,8 @@ func (s *server) addSubnets(bridge net.Interface, namespaceFd int,
 	logger.Debugf(0, "waiting for subnet updates in namespaceFD=%d\n",
 		namespaceFd)
 	if err := wsyscall.SetNetNamespace(namespaceFd); err != nil {
-		logger.Println(err)
+		logger.Printf("error setting network namespace to FD=%d: %s\n",
+			namespaceFd, err)
 		return
 	}
 	for subnet := range subnetChannel {
@@ -194,6 +196,10 @@ func createInterface(bridge net.Interface, threadId int,
 	if output, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("error creating veth for bridge: %s: %s: %s",
 			bridge.Name, err, output)
+	}
+	// Work around races due to udev idiocy.
+	if err := osutil.WaitForDeviceEventsProcessed(-1); err != nil {
+		logger.Println(err)
 	}
 	cmd = exec.Command("ifconfig", localName, "up")
 	if output, err := cmd.CombinedOutput(); err != nil {

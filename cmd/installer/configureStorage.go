@@ -170,6 +170,9 @@ func configureBootDrive(cpuSharer cpusharer.CpuSharer, drive *driveType,
 	if err := run("parted", *tmpRoot, logger, args...); err != nil {
 		return err
 	}
+	if err := run("udevadm", *tmpRoot, logger, "settle"); err != nil {
+		logger.Println(err)
+	}
 	// Prepare all file-systems concurrently, make them serially.
 	concurrentState := concurrent.NewState(uint(
 		len(layout.BootDriveLayout) + 1))

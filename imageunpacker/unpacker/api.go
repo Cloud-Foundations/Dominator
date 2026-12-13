@@ -28,10 +28,9 @@ var (
 )
 
 type deviceInfo struct {
-	DeviceName         string
-	partitionTimestamp time.Time
-	size               uint64
-	StreamName         string
+	DeviceName string
+	size       uint64
+	StreamName string
 }
 
 type requestType struct {
@@ -127,6 +126,10 @@ func (u *Unpacker) GetStatus() proto.GetStatusResponse {
 	return u.getStatus()
 }
 
+func (u *Unpacker) PrepareForAddDevice() error {
+	return u.prepareForAddDevice()
+}
+
 func (u *Unpacker) PrepareForCapture(streamName string) error {
 	return u.prepareForCapture(streamName)
 }
@@ -138,10 +141,6 @@ func (u *Unpacker) PrepareForCopy(streamName string) error {
 func (u *Unpacker) PrepareForUnpack(streamName string, skipIfPrepared bool,
 	doNotWaitForResult bool) error {
 	return u.prepareForUnpack(streamName, skipIfPrepared, doNotWaitForResult)
-}
-
-func (u *Unpacker) PrepareForAddDevice() error {
-	return u.prepareForAddDevice()
 }
 
 func (u *Unpacker) RemoveDevice(deviceId string) error {

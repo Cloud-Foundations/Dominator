@@ -29,6 +29,7 @@ import (
 	"github.com/Cloud-Foundations/Dominator/lib/log"
 	"github.com/Cloud-Foundations/Dominator/lib/mbr"
 	"github.com/Cloud-Foundations/Dominator/lib/objectserver"
+	"github.com/Cloud-Foundations/Dominator/lib/osutil"
 	"github.com/Cloud-Foundations/Dominator/lib/types"
 	"github.com/Cloud-Foundations/Dominator/lib/wsyscall"
 	"github.com/Cloud-Foundations/Dominator/proto/hypervisor"
@@ -745,8 +746,16 @@ func (bootInfo *BootInfoType) writeBootloaderConfig(rootDir string,
 		mountTable, isEfi)
 }
 
-func waitForRootPartition(bootDevice, index string, timeout time.Duration) (
-	string, error) {
+func waitForRootPartition(bootDevice, index string, timeout time.Duration,
+	logger log.DebugLogger) (string, error) {
+	timeoutTime := time.Now().Add(timeout)
+	if err := osutil.WaitForDeviceEventsProcessed(timeout); err != nil {
+		logger.Println(err)
+	}
+	timeout = time.Until(timeoutTime)
+	if timeout < 100*time.Millisecond {
+		timeout = 100 * time.Millisecond
+	}
 	sleeper := backoffdelay.NewExponential(time.Millisecond,
 		100*time.Millisecond, 2)
 	stopTime := time.Now().Add(timeout)
@@ -842,7 +851,7 @@ func writeToBlock(fs *filesystem.FileSystem,
 		makeEfi = true
 	}
 	rootDevice, err := waitForRootPartition(bootDevice, indexString,
-		options.PartitionWaitTimeout)
+		options.PartitionWaitTimeout, logger)
 	if err != nil {
 		return err
 	}

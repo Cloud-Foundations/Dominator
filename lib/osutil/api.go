@@ -47,3 +47,13 @@ func RunCommandWithFileOutput(cmd *exec.Cmd,
 func SyncTimeout(timeout time.Duration) error {
 	return syncTimeout(timeout)
 }
+
+// WaitForDeviceEventsProcessed will wait for device events (such as when
+// partitioning block devices or loopback mounting a file) to finish processing.
+// This is needed on Linux systems with udev, as creation of device nodes is
+// processed asynchronously in user-space.
+// The time to wait is specified by timeout; a negative timeout will wait the
+// default time (typically 120 seconds).
+func WaitForDeviceEventsProcessed(timeout time.Duration) error {
+	return waitForDeviceEventsProcessed(timeout)
+}

@@ -11,6 +11,7 @@ import (
 	"github.com/Cloud-Foundations/Dominator/lib/backoffdelay"
 	"github.com/Cloud-Foundations/Dominator/lib/format"
 	"github.com/Cloud-Foundations/Dominator/lib/log"
+	"github.com/Cloud-Foundations/Dominator/lib/osutil"
 )
 
 var losetupMutex sync.Mutex
@@ -32,6 +33,14 @@ func loopbackDeleteAndWaitForPartition(loopDevice, partition string,
 	}
 	// Wait for partition device to disappear. Deleting it directly might not be
 	// safe because there may be a pending dynamic device node deletion event.
+	timeoutTime := time.Now().Add(timeout)
+	if err := osutil.WaitForDeviceEventsProcessed(timeout); err != nil {
+		logger.Println(err)
+	}
+	timeout = time.Until(timeoutTime)
+	if timeout < 100*time.Millisecond {
+		timeout = 100 * time.Millisecond
+	}
 	partitionDevice := loopDevice + partition
 	sleeper := backoffdelay.NewExponential(time.Millisecond,
 		100*time.Millisecond, 2)
@@ -86,6 +95,14 @@ func loopbackSetupAndWaitForPartition(filename, partition string,
 		}
 	}()
 	// Probe for partition device because it might not be immediately available.
+	timeoutTime := time.Now().Add(timeout)
+	if err := osutil.WaitForDeviceEventsProcessed(timeout); err != nil {
+		logger.Println(err)
+	}
+	timeout = time.Until(timeoutTime)
+	if timeout < 100*time.Millisecond {
+		timeout = 100 * time.Millisecond
+	}
 	partitionDevice := loopDevice + partition
 	startTime := time.Now()
 	numIterations, numOpened, err := WaitForBlockAvailable(partitionDevice,
