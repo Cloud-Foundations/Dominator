@@ -38,6 +38,9 @@ func loopbackDeleteAndWaitForPartition(loopDevice, partition string,
 		logger.Println(err)
 	}
 	timeout = time.Until(timeoutTime)
+	if timeout < 100*time.Millisecond {
+		timeout = 100 * time.Millisecond
+	}
 	partitionDevice := loopDevice + partition
 	sleeper := backoffdelay.NewExponential(time.Millisecond,
 		100*time.Millisecond, 2)
@@ -97,6 +100,9 @@ func loopbackSetupAndWaitForPartition(filename, partition string,
 		logger.Println(err)
 	}
 	timeout = time.Until(timeoutTime)
+	if timeout < 100*time.Millisecond {
+		timeout = 100 * time.Millisecond
+	}
 	partitionDevice := loopDevice + partition
 	startTime := time.Now()
 	numIterations, numOpened, err := WaitForBlockAvailable(partitionDevice,
