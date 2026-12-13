@@ -753,6 +753,9 @@ func waitForRootPartition(bootDevice, index string, timeout time.Duration,
 		logger.Println(err)
 	}
 	timeout = time.Until(timeoutTime)
+	if timeout < 100*time.Millisecond {
+		timeout = 100 * time.Millisecond
+	}
 	sleeper := backoffdelay.NewExponential(time.Millisecond,
 		100*time.Millisecond, 2)
 	stopTime := time.Now().Add(timeout)
