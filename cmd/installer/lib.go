@@ -30,7 +30,18 @@ import (
 
 type writeCloser struct{}
 
-var standardBindMounts = []string{"dev", "proc", "sys", "tmp"}
+type standardBindMount struct {
+	mountPoint string
+	required   bool
+}
+
+var standardBindMounts = []standardBindMount{
+	{"dev", true},
+	{"proc", true},
+	{"run", false},
+	{"sys", true},
+	{"tmp", true},
+}
 
 func create(filename string) (io.WriteCloser, error) {
 	if *dryRun {
@@ -277,8 +288,8 @@ func unpackAndMount(rootDir string, fileSystem *filesystem.FileSystem,
 	if err := os.MkdirAll(rootDir, fsutil.DirPerms); err != nil {
 		return err
 	}
-	for _, mountPoint := range standardBindMounts {
-		syscall.Unmount(filepath.Join(rootDir, mountPoint), 0)
+	for _, entry := range standardBindMounts {
+		syscall.Unmount(filepath.Join(rootDir, entry.mountPoint), 0)
 	}
 	syscall.Unmount(rootDir, 0)
 	if doInTmpfs {
@@ -289,12 +300,16 @@ func unpackAndMount(rootDir string, fileSystem *filesystem.FileSystem,
 	if err := util.Unpack(fileSystem, objGetter, rootDir, logger); err != nil {
 		return err
 	}
-	for _, mountPoint := range standardBindMounts {
-		err := wsyscall.Mount("/"+mountPoint,
-			filepath.Join(rootDir, mountPoint), "",
+	for _, entry := range standardBindMounts {
+		err := wsyscall.Mount("/"+entry.mountPoint,
+			filepath.Join(rootDir, entry.mountPoint), "",
 			wsyscall.MS_BIND, "")
 		if err != nil {
-			return err
+			if entry.required {
+				return err
+			}
+			logger.Printf("error bind mounting: %s into %s: %s\n",
+				entry.mountPoint, rootDir, err)
 		}
 	}
 	return nil

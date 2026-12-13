@@ -35,7 +35,6 @@ import (
 	"github.com/Cloud-Foundations/Dominator/lib/mbr"
 	"github.com/Cloud-Foundations/Dominator/lib/objectserver"
 	objectclient "github.com/Cloud-Foundations/Dominator/lib/objectserver/client"
-	"github.com/Cloud-Foundations/Dominator/lib/osutil"
 	"github.com/Cloud-Foundations/Dominator/lib/srpc"
 	fm_proto "github.com/Cloud-Foundations/Dominator/proto/fleetmanager"
 	installer_proto "github.com/Cloud-Foundations/Dominator/proto/installer"
@@ -171,10 +170,8 @@ func configureBootDrive(cpuSharer cpusharer.CpuSharer, drive *driveType,
 	if err := run("parted", *tmpRoot, logger, args...); err != nil {
 		return err
 	}
-	if !*dryRun {
-		if err := osutil.WaitForDeviceEventsProcessed(-1); err != nil {
-			logger.Println(err)
-		}
+	if err := run("udevadm", *tmpRoot, logger, "settle"); err != nil {
+		logger.Println(err)
 	}
 	// Prepare all file-systems concurrently, make them serially.
 	concurrentState := concurrent.NewState(uint(
