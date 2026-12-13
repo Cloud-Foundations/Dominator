@@ -13,7 +13,6 @@ import (
 func (sub *Sub) buildUpdateRequest(request *subproto.UpdateRequest) (
 	bool, bool) {
 	request.ImageName = sub.requiredImageName
-	request.Triggers = sub.requiredImage.Triggers.Clone()
 	var rusageStart, rusageStop syscall.Rusage
 	computeStartTime := time.Now()
 	syscall.Getrusage(syscall.RUSAGE_SELF, &rusageStart)
@@ -26,6 +25,7 @@ func (sub *Sub) buildUpdateRequest(request *subproto.UpdateRequest) (
 		sub.herd.logger) {
 		return false, true
 	}
+	request.Triggers = request.Triggers.Clone()
 	syscall.Getrusage(syscall.RUSAGE_SELF, &rusageStop)
 	timeTaken := time.Since(computeStartTime)
 	computeTimeDistribution.Add(timeTaken)
