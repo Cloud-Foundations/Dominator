@@ -39,6 +39,8 @@ var (
 		time.Minute, "Configuration check interval")
 	portNum = flag.Uint("portNum", constants.FleetManagerPortNumber,
 		"Port number to allocate and listen on for HTTP/RPC")
+	maximumConcurrentCallsPerUser = flag.Uint("maximumConcurrentCallsPerUser",
+		1, "Maximum concurrent GetMachineInfo and GetUpdates calls per user")
 	maximumQueueSize = flag.Uint64("maximumQueueSize", 1000,
 		"Maximum size of the allocation update queue")
 	stateDir = flag.String("stateDir", "/var/lib/fleet-manager",
@@ -139,7 +141,8 @@ func main() {
 		logger.Fatalf("Cannot create allocation manager: %s\n", err)
 	}
 	rpcHtmlWriter, err := rpcd.Setup(
-		rpcd.Config{},
+		rpcd.Config{
+			MaximumConcurrentCallsPerUser: *maximumConcurrentCallsPerUser},
 		rpcd.Params{
 			AllocationManager:  allocationManager,
 			HypervisorsManager: hyperManager,

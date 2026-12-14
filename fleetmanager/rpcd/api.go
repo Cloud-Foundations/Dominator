@@ -11,6 +11,7 @@ import (
 )
 
 type Config struct {
+	MaximumConcurrentCallsPerUser uint
 }
 
 type Params struct {
@@ -40,8 +41,8 @@ func Setup(config Config, params Params) (
 		logger:             params.Logger,
 		PerUserMethodLimiter: serverutil.NewPerUserMethodLimiter(
 			map[string]uint{
-				"GetMachineInfo": 1,
-				"GetUpdates":     1,
+				"GetMachineInfo": config.MaximumConcurrentCallsPerUser,
+				"GetUpdates":     config.MaximumConcurrentCallsPerUser,
 			}),
 	}
 	srpc.RegisterNameWithOptions("FleetManager", srpcObj,
