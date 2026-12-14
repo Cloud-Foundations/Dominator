@@ -30,6 +30,7 @@ import (
 	"github.com/Cloud-Foundations/Dominator/lib/srpc"
 	"github.com/Cloud-Foundations/Dominator/lib/tags"
 	"github.com/Cloud-Foundations/Dominator/lib/triggers"
+	"github.com/Cloud-Foundations/Dominator/lib/wsyscall"
 	proto "github.com/Cloud-Foundations/Dominator/proto/imaginator"
 )
 
@@ -326,6 +327,12 @@ func buildImageFromManifest(ctx context.Context, client srpc.ClientI,
 	}
 	defer os.RemoveAll(rootDir)
 	fmt.Fprintf(buildLog, "Created image working directory: %s\n", rootDir)
+	// Prevent /proc/self/mountinfo in the containment from seeing host mounts.
+	if err := wsyscall.Mount("none", rootDir, "tmpfs", 0, ""); err != nil {
+		return nil, fmt.Errorf("error mounting tmpfs on: %s: %s", rootDir, err)
+	}
+	fmt.Fprintf(buildLog, "Mounted tmpfs on: %s\n", rootDir)
+	defer wsyscall.Unmount(rootDir, 0)
 	vGetter := variablesGetter(envGetter.getenv()).copy()
 	expandedVariables := expandVariables(rawManifestConfig.Variables,
 		vGetter)
