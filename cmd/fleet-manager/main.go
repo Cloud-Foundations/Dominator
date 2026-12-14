@@ -16,7 +16,6 @@ import (
 	"github.com/Cloud-Foundations/Dominator/fleetmanager/topology"
 	"github.com/Cloud-Foundations/Dominator/lib/constants"
 	"github.com/Cloud-Foundations/Dominator/lib/flags/loadflags"
-	"github.com/Cloud-Foundations/Dominator/lib/flagutil"
 	"github.com/Cloud-Foundations/Dominator/lib/fsutil"
 	"github.com/Cloud-Foundations/Dominator/lib/json"
 	"github.com/Cloud-Foundations/Dominator/lib/log"
@@ -40,6 +39,8 @@ var (
 		time.Minute, "Configuration check interval")
 	portNum = flag.Uint("portNum", constants.FleetManagerPortNumber,
 		"Port number to allocate and listen on for HTTP/RPC")
+	maximumConcurrentCallsPerUser = flag.Uint("maximumConcurrentCallsPerUser",
+		1, "Maximum concurrent GetMachineInfo and GetUpdates calls per user")
 	maximumQueueSize = flag.Uint64("maximumQueueSize", 1000,
 		"Maximum size of the allocation update queue")
 	stateDir = flag.String("stateDir", "/var/lib/fleet-manager",
@@ -50,14 +51,7 @@ var (
 		"URL of Git repository containing repository")
 	variablesDir = flag.String("variablesDir", "",
 		"Name of local variables directory or directory in Git repository")
-	perUserConcurrentCallLimits flagutil.StringToUintMap
 )
-
-func init() {
-	flag.Var(&perUserConcurrentCallLimits, "perUserConcurrentCallLimits",
-		"Per-user concurrent call limits as Method:limit,... (0: no limit)"+
-			" overriding the default of 1 for GetMachineInfo and GetUpdates")
-}
 
 func doCheck(logger log.DebugLogger) {
 	topo, err := topology.LoadWithParams(topology.Params{
@@ -148,7 +142,7 @@ func main() {
 	}
 	rpcHtmlWriter, err := rpcd.Setup(
 		rpcd.Config{
-			PerUserConcurrentCallLimits: perUserConcurrentCallLimits},
+			MaximumConcurrentCallsPerUser: *maximumConcurrentCallsPerUser},
 		rpcd.Params{
 			AllocationManager:  allocationManager,
 			HypervisorsManager: hyperManager,

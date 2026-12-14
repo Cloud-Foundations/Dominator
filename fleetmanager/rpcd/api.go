@@ -1,7 +1,6 @@
 package rpcd
 
 import (
-	"fmt"
 	"io"
 
 	"github.com/Cloud-Foundations/Dominator/fleetmanager/allocator"
@@ -12,7 +11,7 @@ import (
 )
 
 type Config struct {
-	PerUserConcurrentCallLimits map[string]uint // Overrides the defaults.
+	MaximumConcurrentCallsPerUser uint
 }
 
 type Params struct {
@@ -36,23 +35,15 @@ func (hw *htmlWriter) WriteHtml(writer io.Writer) {
 
 func Setup(config Config, params Params) (
 	*htmlWriter, error) {
-	perUserMethodLimits := map[string]uint{
-		"GetMachineInfo": 1,
-		"GetUpdates":     1,
-	}
-	for method, limit := range config.PerUserConcurrentCallLimits {
-		if _, ok := perUserMethodLimits[method]; !ok {
-			return nil, fmt.Errorf("cannot set per-user limit for method: %s",
-				method)
-		}
-		perUserMethodLimits[method] = limit
-	}
 	srpcObj := &srpcType{
 		allocationManager:  params.AllocationManager,
 		hypervisorsManager: params.HypervisorsManager,
 		logger:             params.Logger,
 		PerUserMethodLimiter: serverutil.NewPerUserMethodLimiter(
-			perUserMethodLimits),
+			map[string]uint{
+				"GetMachineInfo": config.MaximumConcurrentCallsPerUser,
+				"GetUpdates":     config.MaximumConcurrentCallsPerUser,
+			}),
 	}
 	srpc.RegisterNameWithOptions("FleetManager", srpcObj,
 		srpc.ReceiverOptions{
