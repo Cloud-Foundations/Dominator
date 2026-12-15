@@ -18,6 +18,8 @@ import (
 	"syscall"
 	"time"
 	"unsafe"
+
+	"golang.org/x/sys/unix"
 )
 
 const (
@@ -46,8 +48,6 @@ const (
 	S_IXGRP  = syscall.S_IXGRP
 	S_IXOTH  = syscall.S_IXOTH
 	S_IXUSR  = syscall.S_IXUSR
-
-	sys_SETNS = 308 // 64 bit only.
 
 	BLKGETSIZE = 0x00001260
 )
@@ -260,7 +260,7 @@ func setAllUid(uid int) error {
 
 func setNetNamespace(namespaceFd int) error {
 	runtime.LockOSThread()
-	_, _, errno := syscall.Syscall(sys_SETNS, uintptr(namespaceFd),
+	_, _, errno := syscall.Syscall(unix.SYS_SETNS, uintptr(namespaceFd),
 		uintptr(syscall.CLONE_NEWNET), 0)
 	if errno != 0 {
 		return os.NewSyscallError("setns", errno)
