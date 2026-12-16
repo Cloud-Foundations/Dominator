@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 
 	"github.com/Cloud-Foundations/Dominator/lib/constants"
 	"github.com/Cloud-Foundations/Dominator/lib/format"
@@ -34,6 +35,24 @@ func getMiltiplier(low, high uint64) (uint, string) {
 		return shift, miltiplier
 	}
 	return format.GetMiltiplier(low)
+}
+
+func makeUrlQueryTagmatcher(
+	queryValues map[string][]string) *tagmatcher.TagMatcher {
+	if len(queryValues) < 1 {
+		return nil
+	}
+	tagsToMatch := make(map[string][]string)
+	for _, queryTag := range queryValues["tag"] {
+		split := strings.Split(queryTag, "=")
+		if len(split) != 2 {
+			continue
+		}
+		key := split[0]
+		value := split[1]
+		tagsToMatch[key] = append(tagsToMatch[key], value)
+	}
+	return tagmatcher.New(tagsToMatch, false)
 }
 
 func roundUpMemoryInMiB(input uint64) uint64 {
@@ -272,6 +291,7 @@ func (m *Manager) listHypervisorsHandler(w http.ResponseWriter,
 			return
 		}
 	}
+	tagMatcher := makeUrlQueryTagmatcher(req.URL.Query())
 	writer := bufio.NewWriter(w)
 	defer writer.Flush()
 	_, err := m.getTopology()
@@ -292,7 +312,7 @@ func (m *Manager) listHypervisorsHandler(w http.ResponseWriter,
 	}
 	locationFilter := parsedQuery.Table["location"]
 	hypervisors, err := m.listHypervisors(locationFilter, showFilter, "",
-		architectureType, nil)
+		architectureType, tagMatcher)
 	if err != nil {
 		fmt.Fprintln(writer, err)
 		return
