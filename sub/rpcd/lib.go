@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Cloud-Foundations/Dominator/lib/constants"
+	"github.com/Cloud-Foundations/Dominator/lib/fsutil"
 	"github.com/Cloud-Foundations/Dominator/lib/srpc"
 )
 
@@ -14,26 +15,38 @@ const (
 	maximumClientLockDuration = 15 * time.Second
 )
 
-func readImageFile(filename string) string {
+func readStringFromFile(filename string) string {
+	if filename == "" {
+		return ""
+	}
 	if file, err := os.Open(filename); err != nil {
 		return ""
 	} else {
 		defer file.Close()
-		var imageName string
-		num, err := fmt.Fscanf(file, "%s", &imageName)
+		var value string
+		num, err := fmt.Fscanf(file, "%s", &value)
 		if err == nil && num == 1 {
-			return imageName
+			return value
 		}
 		return ""
 	}
 }
 
 func readInitialImageFile() string {
-	return readImageFile(constants.InitialImageNameFile)
+	return readStringFromFile(constants.InitialImageNameFile)
 }
 
 func readPatchedImageFile() string {
-	return readImageFile(constants.PatchedImageNameFile)
+	return readStringFromFile(constants.PatchedImageNameFile)
+}
+
+func writeStringToFile(filename, value string) error {
+	writer, err := fsutil.CreateRenamingWriter(filename, fsutil.PublicFilePerms)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(writer, value)
+	return writer.Close()
 }
 
 // Check if another client has the client lock. The object lock must be
