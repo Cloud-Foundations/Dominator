@@ -24,6 +24,8 @@ import (
 var (
 	connectTimeout = flag.Duration("connectTimeout", 15*time.Second,
 		"connection timeout")
+	doNotRelease = flag.Bool("doNotRelease", false,
+		"If true, do not release image after rollout")
 	externalLeaseHostnames flagutil.StringList
 	externalLeaseAddresses proto.AddressList
 	emailBodyFilename      = flag.String("emailBodyFilename", "",
@@ -94,6 +96,8 @@ var (
 		"Name of image to install for netboot-{host,vm}")
 	topologyDir = flag.String("topologyDir", "",
 		"Name of local topology directory in Git repository")
+	tryFastUpdate = flag.Bool("tryFastUpdate", false,
+		"If true, try to determine the controlling Dominator and perform a FastUpdate")
 	updateTimeout = flag.Duration("updateTimeout", 15*time.Minute,
 		"Time to wait for a Hypervisor to complete update")
 	useKexec = flag.Bool("useKexec", false,
