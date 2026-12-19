@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"io"
 	"math"
 	"net"
-	"net/http"
 	"os"
 	"os/exec"
 	"path"
@@ -645,15 +643,10 @@ func (h *hypervisorType) tryFastUpdate(imageName string,
 		domAddress, h.hostname)
 	sleeper := backoffdelay.NewExponential(time.Second, 5*time.Second, 1)
 	sleeper.SetSleepFunc(cpuSharer.Sleep)
-	for ; true; sleeper.Sleep() {
-		response, err := http.Get(queryUrl)
-		if err != nil {
-			return err
-		}
-		defer response.Body.Close()
+	stopTime := time.Now().Add(*updateTimeout)
+	for ; time.Until(stopTime) > 0; sleeper.Sleep() {
 		var subInfo dom_proto.SubInfo
-		err = json.Read(bufio.NewReader(response.Body), &subInfo)
-		if err != nil {
+		if err := json.ReadFromUrl(queryUrl, &subInfo); err != nil {
 			return err
 		}
 		if subInfo.RequiredImage == imageName {
@@ -667,7 +660,9 @@ func (h *hypervisorType) tryFastUpdate(imageName string,
 	defer client.Close()
 	h.logger.Debugf(0, "%s: starting FastUpdate()\n", domAddress)
 	synced, err := domclient.FastUpdate(client, dom_proto.FastUpdateRequest{
-		Hostname: h.hostname,
+		Hostname:     h.hostname,
+		QueueTimeout: *updateTimeout,
+		Timeout:      *updateTimeout,
 	},
 		h.logger)
 	if err != nil {

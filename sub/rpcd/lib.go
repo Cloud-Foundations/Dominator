@@ -41,6 +41,9 @@ func readPatchedImageFile() string {
 }
 
 func writeStringToFile(filename, value string) error {
+	if filename == "" {
+		return nil
+	}
 	writer, err := fsutil.CreateRenamingWriter(filename, fsutil.PublicFilePerms)
 	if err != nil {
 		return err
