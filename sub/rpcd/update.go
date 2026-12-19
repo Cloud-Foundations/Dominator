@@ -35,15 +35,15 @@ type flusher interface {
 
 func (t *rpcType) Update(conn *srpc.Conn, request sub.UpdateRequest,
 	reply *sub.UpdateResponse) error {
+	remhost, _, err := net.SplitHostPort(conn.RemoteAddr())
+	if err != nil {
+		return err
+	}
 	if err := t.getUpdateLock(conn); err != nil {
 		t.params.Logger.Println(err)
 		return err
 	}
 	username := conn.Username()
-	remhost, _, err := net.SplitHostPort(conn.RemoteAddr())
-	if err != nil {
-		return err
-	}
 	t.params.Logger.Printf("Update(%s@%s)\n", username, remhost)
 	fs := t.params.FileSystemHistory.FileSystem()
 	if request.Wait {
@@ -138,12 +138,16 @@ func (t *rpcType) updateAndUnlock(request sub.UpdateRequest,
 	t.lastUpdateHadTriggerFailures = hadTriggerFailures
 	t.lastUpdateError = lastUpdateError
 	if t.lastUpdater == "" {
+		t.rwLock.Lock()
 		t.lastUpdater = remoteHostAddr
+		t.rwLock.Unlock()
 		t.writeUpdater(remoteHostAddr)
 	} else if t.lastUpdater != remoteHostAddr {
 		t.params.Logger.Printf("Update() from: %s, last update from: %s\n",
 			remoteHostAddr, t.lastUpdater)
+		t.rwLock.Lock()
 		t.lastUpdater = remoteHostAddr
+		t.rwLock.Unlock()
 		t.writeUpdater(remoteHostAddr)
 	}
 	timeTaken := time.Since(startTime)
