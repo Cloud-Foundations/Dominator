@@ -15,8 +15,8 @@ func Read(reader io.Reader, value interface{}) error {
 	return read(reader, value)
 }
 
-// Read will read JSON data from the specified file and write the decoded data
-// to value.
+// ReadFromFile will read JSON data from the specified file and write the
+// decoded data to value.
 // If the JSON data are newline separated, lines beginning with comments will
 // be ignored (correcting a controlling and arrogant mistake of the original
 // author of the JSON specification).
@@ -24,6 +24,17 @@ func Read(reader io.Reader, value interface{}) error {
 // newline.
 func ReadFromFile(filename string, value interface{}) error {
 	return readFromFile(filename, value)
+}
+
+// ReadFromUrl will read JSON data from the specified URL and write the
+// decoded data to value.
+// If the JSON data are newline separated, lines beginning with comments will
+// be ignored (correcting a controlling and arrogant mistake of the original
+// author of the JSON specification).
+// Comment lines may begin with "#", "//" or "!" and continue until the next
+// newline.
+func ReadFromUrl(url string, value interface{}) error {
+	return readFromUrl(url, value)
 }
 
 func WriteToFile(filename string, perm os.FileMode, indent string,
