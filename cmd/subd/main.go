@@ -263,6 +263,7 @@ func main() {
 	objectsDir := path.Join(workingRootDir, *subdDir, "objects")
 	tmpDir := path.Join(subdDirPathname, "tmp")
 	netbenchFilename := path.Join(subdDirPathname, "netbench")
+	lastUpdaterFilename := path.Join(subdDirPathname, "lastUpdater")
 	oldTriggersFilename := path.Join(subdDirPathname, "triggers.previous")
 	if !createDirectory(workingRootDir) {
 		os.Exit(1)
@@ -388,6 +389,7 @@ func main() {
 		rpcdHtmlWriter := rpcd.Setup(
 			rpcd.Config{
 				DisruptionManager:        *disruptionManager,
+				LastUpdaterFilename:      lastUpdaterFilename,
 				NetworkBenchmarkFilename: netbenchFilename,
 				NoteGeneratorCommand:     *noteGenerator,
 				ObjectsDirectoryName:     objectsDir,

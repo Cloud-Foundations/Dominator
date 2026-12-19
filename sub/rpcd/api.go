@@ -25,6 +25,7 @@ const (
 
 type Config struct {
 	DisruptionManager        string
+	LastUpdaterFilename      string
 	NetworkBenchmarkFilename string
 	NoteGeneratorCommand     string
 	ObjectsDirectoryName     string
@@ -65,6 +66,7 @@ type rpcType struct {
 	lastSuccessfulImageName      string
 	lastUpdateError              error
 	lastUpdateHadTriggerFailures bool
+	lastUpdater                  string
 	lastWriteError               string
 	lockedBy                     *srpc.Conn
 	lockedUntil                  time.Time
@@ -90,6 +92,7 @@ func Setup(config Config, params Params) *HtmlWriter {
 		systemGoroutine:         goroutine.New(),
 		initialImageName:        readInitialImageFile(),
 		lastSuccessfulImageName: readPatchedImageFile(),
+		lastUpdater:             readStringFromFile(config.LastUpdaterFilename),
 		PerUserMethodLimiter: serverutil.NewPerUserMethodLimiter(
 			map[string]uint{
 				"Poll": 1,

@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"io"
 	"math"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path"
@@ -12,7 +14,9 @@ import (
 	"sync"
 	"time"
 
+	domclient "github.com/Cloud-Foundations/Dominator/dom/client"
 	imageclient "github.com/Cloud-Foundations/Dominator/imageserver/client"
+	"github.com/Cloud-Foundations/Dominator/lib/backoffdelay"
 	"github.com/Cloud-Foundations/Dominator/lib/concurrent"
 	"github.com/Cloud-Foundations/Dominator/lib/constants"
 	"github.com/Cloud-Foundations/Dominator/lib/cpusharer"
@@ -26,6 +30,7 @@ import (
 	"github.com/Cloud-Foundations/Dominator/lib/rpcclientpool"
 	"github.com/Cloud-Foundations/Dominator/lib/srpc"
 	"github.com/Cloud-Foundations/Dominator/lib/tags"
+	dom_proto "github.com/Cloud-Foundations/Dominator/proto/dominator"
 	fm_proto "github.com/Cloud-Foundations/Dominator/proto/fleetmanager"
 	hyper_proto "github.com/Cloud-Foundations/Dominator/proto/hypervisor"
 	sub_proto "github.com/Cloud-Foundations/Dominator/proto/sub"
@@ -179,7 +184,9 @@ func rolloutImage(imageName string, logger log.DebugLogger) error {
 			logger.Debugf(0,
 				"no more Hypervisors to update, %d up to date\n",
 				numAlreadyUpdated)
-			return nil
+			// TODO(rgooch): Consider updating the topology as well.
+			return releaseImage(imageServerClientResource, imageName, expiresAt,
+				logger)
 		}
 		return errors.New("no hypervisors to update")
 	}
@@ -418,6 +425,9 @@ func markUnusedHypervisors(hypervisors []*hypervisorType,
 
 func releaseImage(imageServerClientResource *srpc.ClientResource,
 	imageName string, expiresAt time.Time, logger log.DebugLogger) error {
+	if *doNotRelease {
+		return nil
+	}
 	if expiresAt.IsZero() {
 		logger.Debugln(1, "image already released")
 		return nil
@@ -605,6 +615,68 @@ func (h *hypervisorType) updateTagForHypervisor(
 	return errors.New(reply.Error)
 }
 
+func (h *hypervisorType) tryFastUpdate(imageName string,
+	cpuSharer *cpusharer.FifoCpuSharer) error {
+	cpuSharer.GrabCpu()
+	defer cpuSharer.ReleaseCpu()
+	// Find last updater.
+	request := sub_proto.PollRequest{ShortPollOnly: true}
+	var reply sub_proto.PollResponse
+	client, err := h.subClientResource.GetHTTP(nil, time.Second*15)
+	if err != nil {
+		return fmt.Errorf("error connecting to sub: %s", err)
+	}
+	if err := subclient.CallPoll(client, request, &reply); err != nil {
+		client.Close()
+		if err != io.EOF {
+			return fmt.Errorf("error polling sub: %s", err)
+		}
+	}
+	client.Put()
+	if reply.LastUpdater == "" {
+		return fmt.Errorf("unknown last updater")
+	}
+	domAddress := fmt.Sprintf("%s:%d", reply.LastUpdater,
+		constants.DominatorPortNumber)
+	h.logger.Debugf(0, "%s: waiting for RequiredImage field to change\n",
+		domAddress)
+	// Wait for Dominator to see RequiredImage field to change.
+	queryUrl := fmt.Sprintf("http://%s/showSub?%s&output=json",
+		domAddress, h.hostname)
+	sleeper := backoffdelay.NewExponential(time.Second, 5*time.Second, 1)
+	sleeper.SetSleepFunc(cpuSharer.Sleep)
+	for ; true; sleeper.Sleep() {
+		response, err := http.Get(queryUrl)
+		if err != nil {
+			return err
+		}
+		defer response.Body.Close()
+		var subInfo dom_proto.SubInfo
+		err = json.Read(bufio.NewReader(response.Body), &subInfo)
+		if err != nil {
+			return err
+		}
+		if subInfo.RequiredImage == imageName {
+			break
+		}
+	}
+	client, err = srpc.DialHTTP("tcp", domAddress, time.Second*15)
+	if err != nil {
+		return fmt.Errorf("error connecting to dominator: %s", err)
+	}
+	defer client.Close()
+	h.logger.Debugf(0, "%s: starting FastUpdate()\n", domAddress)
+	synced, err := domclient.FastUpdate(client, dom_proto.FastUpdateRequest{
+		Hostname: h.hostname,
+	},
+		h.logger)
+	if err != nil {
+		return err
+	}
+	h.logger.Printf("FastUpdate(): %v\n", synced)
+	return nil
+}
+
 func (h *hypervisorType) upgrade(clientResource *srpc.ClientResource,
 	imageName string, cpuSharer *cpusharer.FifoCpuSharer) error {
 	cpuSharer.GrabCpu()
@@ -634,6 +706,13 @@ func (h *hypervisorType) upgrade(clientResource *srpc.ClientResource,
 	}
 	if err := h.runCommand(*postTagCommand, commandEnviron); err != nil {
 		return err
+	}
+	if *tryFastUpdate {
+		go func() {
+			if err := h.tryFastUpdate(imageName, cpuSharer); err != nil {
+				h.logger.Println(err)
+			}
+		}()
 	}
 	stopTime := time.Now().Add(*updateTimeout)
 	updateCompleted := false

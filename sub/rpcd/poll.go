@@ -47,6 +47,7 @@ func (t *rpcType) Poll(conn *srpc.Conn) error {
 	response.InitialImageName = t.initialImageName
 	response.LastSuccessfulImageName = t.lastSuccessfulImageName
 	response.LastNote = t.lastNote
+	response.LastUpdater = t.lastUpdater
 	response.LastWriteError = t.lastWriteError
 	response.LockedByAnotherClient =
 		t.getClientLock(conn, request.LockFor) != nil

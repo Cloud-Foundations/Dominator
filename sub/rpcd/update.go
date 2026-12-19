@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"net"
 	"os"
 	"os/signal"
 	"syscall"
@@ -39,12 +40,17 @@ func (t *rpcType) Update(conn *srpc.Conn, request sub.UpdateRequest,
 		return err
 	}
 	username := conn.Username()
-	t.params.Logger.Printf("Update(%s)\n", username)
+	remhost, _, err := net.SplitHostPort(conn.RemoteAddr())
+	if err != nil {
+		return err
+	}
+	t.params.Logger.Printf("Update(%s@%s)\n", username, remhost)
 	fs := t.params.FileSystemHistory.FileSystem()
 	if request.Wait {
-		return t.updateAndUnlock(request, fs.RootDirectoryName(), username)
+		return t.updateAndUnlock(request, fs.RootDirectoryName(), username,
+			remhost)
 	}
-	go t.updateAndUnlock(request, fs.RootDirectoryName(), username)
+	go t.updateAndUnlock(request, fs.RootDirectoryName(), username, remhost)
 	return nil
 }
 
@@ -74,7 +80,7 @@ func (t *rpcType) getUpdateLock(conn *srpc.Conn) error {
 }
 
 func (t *rpcType) updateAndUnlock(request sub.UpdateRequest,
-	rootDirectoryName, username string) error {
+	rootDirectoryName, username string, remoteHostAddr string) error {
 	defer t.clearUpdateInProgress()
 	defer t.params.ScannerConfiguration.BoostCpuLimit(t.params.Logger)
 	t.params.DisableScannerFunction(true)
@@ -131,6 +137,15 @@ func (t *rpcType) updateAndUnlock(request sub.UpdateRequest,
 	})
 	t.lastUpdateHadTriggerFailures = hadTriggerFailures
 	t.lastUpdateError = lastUpdateError
+	if t.lastUpdater == "" {
+		t.lastUpdater = remoteHostAddr
+		t.writeUpdater(remoteHostAddr)
+	} else if t.lastUpdater != remoteHostAddr {
+		t.params.Logger.Printf("Update() from: %s, last update from: %s\n",
+			remoteHostAddr, t.lastUpdater)
+		t.lastUpdater = remoteHostAddr
+		t.writeUpdater(remoteHostAddr)
+	}
 	timeTaken := time.Since(startTime)
 	t.stoppedServices = nil
 	if t.lastUpdateError != nil {
@@ -179,6 +194,13 @@ func (t *rpcType) runTriggers(triggers []*triggers.Trigger, action string,
 		retval = runTriggers(triggers, action, t.stoppedServices, logger)
 	})
 	return retval
+}
+
+func (t *rpcType) writeUpdater(remoteHostAddr string) {
+	err := writeStringToFile(t.config.LastUpdaterFilename, remoteHostAddr)
+	if err != nil {
+		t.params.Logger.Println(err)
+	}
 }
 
 func forceRebootAndWait(logger log.Logger) {

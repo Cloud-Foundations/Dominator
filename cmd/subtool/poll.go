@@ -83,6 +83,9 @@ func pollSubcommand(args []string, logger log.DebugLogger) error {
 		if reply.LastNote != "" {
 			fmt.Printf("Last note: \"%s\"\n", reply.LastNote)
 		}
+		if reply.LastUpdater != "" {
+			fmt.Printf("Last updater: \"%s\"\n", reply.LastUpdater)
+		}
 		if reply.LastWriteError != "" {
 			fmt.Printf("Last write error: %s\n", reply.LastWriteError)
 		}

@@ -85,6 +85,7 @@ type PollResponse struct {
 	LastSuccessfulImageName      string
 	LastUpdateError              string
 	LastUpdateHadTriggerFailures bool
+	LastUpdater                  string // Host address.
 	LastWriteError               string
 	LockedByAnotherClient        bool // Fetch() and Update() restricted.
 	LockedUntil                  time.Time
