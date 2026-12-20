@@ -2,6 +2,7 @@ package version
 
 // Info contains version information for a binary.
 type Info struct {
+	BinaryHash    string
 	Version       string
 	GitCommit     string
 	GitOrigin     string
