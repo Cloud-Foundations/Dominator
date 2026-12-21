@@ -86,6 +86,7 @@ func registerVersionFlag(name string) {
 			fmt.Fprintf(out, "  Behind: %s\n", info.Behind())
 			fmt.Fprintf(out, "  Built:  %s\n", info.BuildDate)
 			fmt.Fprintf(out, "  Go:     %s\n", info.GoVersion)
+			fmt.Fprintf(out, "  Binary: %s\n", info.BinaryHash)
 			os.Exit(0)
 			return nil
 		})

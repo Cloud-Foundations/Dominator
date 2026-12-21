@@ -1,10 +1,16 @@
 package version
 
 import (
+	"crypto/sha512"
+	"io"
+	"os"
 	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
+
+	"github.com/Cloud-Foundations/Dominator/lib/hash"
 )
 
 // Set at link time by the Makefile with -ldflags -X.
@@ -14,6 +20,8 @@ var (
 	buildBranch  = "unknown"
 	buildBehind  = "-1"
 	buildFork    = "false"
+	infoOnce     sync.Once
+	cachedInfo   Info
 )
 
 type vcsInfo struct {
@@ -23,6 +31,13 @@ type vcsInfo struct {
 }
 
 func get() Info {
+	infoOnce.Do(func() {
+		cachedInfo = getOnce()
+	})
+	return cachedInfo
+}
+
+func getOnce() Info {
 	vcs := getVCSInfo()
 	version := buildVersion
 	if vcs.dirty {
@@ -33,6 +48,7 @@ func get() Info {
 		behind = -1
 	}
 	return Info{
+		BinaryHash:    getBinaryHash(),
 		Version:       version,
 		GitCommit:     vcs.revision,
 		GitOrigin:     buildOrigin,
@@ -41,6 +57,29 @@ func get() Info {
 		IsFork:        buildFork == "true",
 		BuildDate:     vcs.buildTime,
 		GoVersion:     runtime.Version(),
+	}
+}
+
+func getBinaryHash() string {
+	pathname, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	file, err := os.Open(pathname)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	checksummer := sha512.New()
+	if _, err := io.Copy(checksummer, file); err != nil {
+		return ""
+	}
+	var hashVal hash.Hash
+	copy(hashVal[:], checksummer.Sum(nil))
+	if hashText, err := hashVal.MarshalText(); err != nil {
+		return ""
+	} else {
+		return string(hashText)
 	}
 }
 
@@ -56,6 +95,9 @@ func (i Info) string() string {
 		"behind: "+i.Behind(),
 		"built: "+i.BuildDate,
 		"go: "+i.GoVersion)
+	if i.BinaryHash != "" {
+		parts = append(parts, "binary: "+i.BinaryHash)
+	}
 	return i.Version + " (" + strings.Join(parts, ", ") + ")"
 }
 
