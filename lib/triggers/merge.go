@@ -16,6 +16,7 @@ func (mt *MergeableTriggers) exportTriggers() *Triggers {
 		triggerList = append(triggerList, &Trigger{
 			MatchLines: matchLines,
 			Service:    key.serviceName,
+			SortName:   trigger.sortName,
 			DoReboot:   trigger.doReboot,
 			DoReload:   key.doReload,
 			HighImpact: trigger.highImpact,
@@ -45,6 +46,9 @@ func (mt *MergeableTriggers) merge(triggers *Triggers) {
 		}
 		for _, matchLine := range trigger.MatchLines {
 			trig.matchLines[matchLine] = struct{}{}
+		}
+		if trigger.SortName != "" {
+			trig.sortName = trigger.SortName
 		}
 		if trigger.DoReboot {
 			trig.doReboot = true
