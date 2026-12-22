@@ -19,6 +19,7 @@ type mergeableTrigger struct {
 	matchLines map[string]struct{}
 	doReboot   bool
 	highImpact bool
+	sortName   string
 }
 
 type Trigger struct {
