@@ -75,14 +75,14 @@ func (entry *ListEntry[T]) remove() {
 		entry.list.first = entry.next
 	} else {
 		entry.previous.next = entry.next
-		entry.previous = nil
 	}
 	if entry.next == nil {
 		entry.list.last = entry.previous
 	} else {
 		entry.next.previous = entry.previous
-		entry.next = nil
 	}
+	entry.previous = nil
+	entry.next = nil
 	entry.list.length--
 	entry.list = nil
 }
