@@ -20,7 +20,7 @@ func New[T any]() *List[T] {
 
 // Back returns the last entry in the list if there is an entry, else nil.
 func (l *List[T]) Back() *ListEntry[T] {
-	return l.first
+	return l.last
 }
 
 // Front returns the first entry in the list if there is an entry, else nil.
@@ -89,7 +89,8 @@ func (e *ListEntry[T]) Previous() *ListEntry[T] {
 	return e.previous
 }
 
-// Remove removes the entry from the list it belongs to.
+// Remove removes the entry from the list it belongs to. It is an error to call
+// it more than once for the entry.
 func (e *ListEntry[T]) Remove() {
 	e.remove()
 }
@@ -119,7 +120,7 @@ func NewUnique[T comparable]() *UniqueList[T] {
 
 // Back returns the last entry in the list if there is an entry, else nil.
 func (l *UniqueList[T]) Back() *UniqueListEntry[T] {
-	return l.first
+	return l.last
 }
 
 // Front returns the first entry in the list if there is an entry, else nil.
@@ -199,7 +200,8 @@ func (e *UniqueListEntry[T]) Previous() *UniqueListEntry[T] {
 	return e.previous
 }
 
-// Remove removes the entry from the list it belongs to.
+// Remove removes the entry from the list it belongs to. It is an error to call
+// it more than once for the entry.
 func (e *UniqueListEntry[T]) Remove() {
 	e.remove()
 }

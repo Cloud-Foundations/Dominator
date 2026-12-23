@@ -81,7 +81,7 @@ func (m *Manager) cacheImage(imageName string,
 	oldestEntry.Remove()
 	m.imageCache.mutex.Unlock()
 	locked = false
-	m.Logger.Printf("Dropped: %s from the image cache\n", imageName)
+	m.Logger.Printf("Dropped: %s from the image cache\n", oldestEntry.Value())
 	return img
 }
 
