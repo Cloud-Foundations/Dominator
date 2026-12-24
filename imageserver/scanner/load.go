@@ -19,6 +19,7 @@ import (
 	"github.com/Cloud-Foundations/Dominator/lib/log/prefixlogger"
 	objectclient "github.com/Cloud-Foundations/Dominator/lib/objectserver/client"
 	"github.com/Cloud-Foundations/Dominator/lib/srpc"
+	"github.com/Cloud-Foundations/Dominator/lib/stringutil"
 )
 
 func loadImageDataBase(config Config, params Params) (*ImageDataBase, error) {
@@ -191,16 +192,18 @@ func (imdb *ImageDataBase) loadFile(filename string) error {
 	if err := imdb.Params.ObjectServer.AdjustRefcounts(true, img); err != nil {
 		return err
 	}
-	imdb.scheduleExpiration(img, filename)
 	imageEntry := &imageType{
 		computedFiles: img.FileSystem.GetComputedFiles(),
 		fileChecksum:  checksum,
 		image:         img,
+		ownerGroups:   stringutil.ConvertListToMap(img.OwnerGroups, false),
+		ownerUsers:    stringutil.ConvertListToMap(img.OwnerUsers, false),
 		usageEstimate: img.FileSystem.EstimateUsage(0),
 	}
 	imdb.Lock()
-	defer imdb.Unlock()
 	imdb.imageMap[filename] = imageEntry
+	imdb.Unlock()
+	imdb.scheduleExpiration(imageEntry, filename)
 	return nil
 }
 
