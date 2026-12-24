@@ -124,51 +124,38 @@ func (imdb *ImageDataBase) changeImageExpiration(name string,
 			imdb.Unlock()
 		}
 	}()
-	imgType, _ := imdb.getImageTypeWithLock(name)
-	if imgType == nil {
-		return false, errors.New("image not found")
-	}
-	img := imgType.image
-	if img == nil {
-		return false, errors.New("image not found")
-	}
-	if err := imdb.checkPermissions(name, imgType, authInfo); err != nil {
+	img, err := imdb.getImageForWriteWithLock(name, authInfo)
+	if err != nil {
 		return false, err
+	} else if img.image.ExpiresAt.IsZero() {
+		return false, fmt.Errorf("image: %s does not expire", name)
+	} else if !expiresAt.IsZero() && expiresAt.Before(img.image.ExpiresAt) {
+		return false, errors.New("cannot shorten expiration time")
+	} else if !expiresAt.IsZero() && expiresAt.Equal(img.image.ExpiresAt) {
+		return false, nil // Nothing to do here. Move along now.
 	}
-	if img.ExpiresAt.IsZero() {
-		return false, errors.New("image does not expire")
-	}
-	if imgType.modifying {
-		return false, errors.New("image being modified")
-	}
-	imgType.modifying = true
+	img.modifying = true
 	defer func() {
 		if !haveLock {
 			imdb.Lock()
 		}
-		imgType.modifying = false
+		img.modifying = false
 		if !haveLock {
 			imdb.Unlock()
 		}
 	}()
 	imdb.Unlock()
 	haveLock = false
-	if expiresAt.IsZero() || expiresAt.After(img.ExpiresAt) {
-		fileChecksum, err := imdb.writeNewExpiration(name, img, expiresAt)
-		if err != nil {
-			return false, err
-		}
-		imdb.Lock()
-		haveLock = true
-		img.ExpiresAt = expiresAt
-		imgType.fileChecksum = fileChecksum
-		imdb.addNotifiers.sendPlain(name, "add", imdb.Logger)
-		return true, nil
+	fileChecksum, err := imdb.writeNewExpiration(name, img.image, expiresAt)
+	if err != nil {
+		return false, err
 	}
-	if expiresAt.Before(img.ExpiresAt) {
-		return false, errors.New("cannot shorten expiration time")
-	}
-	return false, nil
+	imdb.Lock()
+	haveLock = true
+	img.image.ExpiresAt = expiresAt
+	img.fileChecksum = fileChecksum
+	imdb.addNotifiers.sendPlain(name, "add", imdb.Logger)
+	return true, nil
 }
 
 // This must be called with the lock held.
@@ -238,9 +225,7 @@ func (imdb *ImageDataBase) checkExpiration(expiresAt time.Time,
 
 // checkImage returns true if the image exists.
 func (imdb *ImageDataBase) checkImage(name string) bool {
-	imdb.RLock()
-	defer imdb.RUnlock()
-	return imdb.imageMap[name] != nil
+	return imdb.GetImage(name) != nil
 }
 
 // This must be called with the lock held.
@@ -300,7 +285,7 @@ func (imdb *ImageDataBase) getImages(imageNames []string,
 	defer imdb.RUnlock()
 	images := make([]*image.Image, 0, len(imageNames))
 	for _, imageName := range imageNames {
-		if img, _ := imdb.getImageWithLock(imageName); img == nil {
+		if _, img := imdb.getImageForReadWithLock(imageName); img == nil {
 			if !ignoreMissing {
 				return nil, fmt.Errorf("unknown image: %s", imageName)
 			}
@@ -320,9 +305,9 @@ func (imdb *ImageDataBase) prepareToWrite(name string) error {
 	defer imdb.Unlock()
 	if img, ok := imdb.imageMap[name]; ok {
 		if img == nil {
-			return errors.New("image: " + name + " already being written")
+			return fmt.Errorf("image: %s already being written", name)
 		}
-		return errors.New("image: " + name + " already exists")
+		return fmt.Errorf("image: %s already exists", name)
 	}
 	imdb.imageMap[name] = nil
 	return nil
@@ -387,6 +372,8 @@ func (imdb *ImageDataBase) countDirectories() uint {
 func (imdb *ImageDataBase) countImages() uint {
 	imdb.RLock()
 	defer imdb.RUnlock()
+	// Since this is invalid the moment we return, don't worry about images
+	// being deleted.
 	return uint(len(imdb.imageMap))
 }
 
@@ -413,35 +400,36 @@ func (imdb *ImageDataBase) deleteDirectory(name string,
 func (imdb *ImageDataBase) deleteImage(name string,
 	authInfo *srpc.AuthInformation) error {
 	imdb.Lock()
-	defer imdb.Unlock()
-	if img, ok := imdb.getImageWithLock(name); !ok {
-		return errors.New("image: " + name + " does not exist")
-	} else if img == nil {
-		return errors.New("image: " + name + " is being written")
-	} else {
-		imgType, _ := imdb.getImageTypeWithLock(name)
-		if err := imdb.checkPermissions(name, imgType, authInfo); err != nil {
-			return err
-		}
-		filename := filepath.Join(imdb.BaseDirectory, name)
-		if err := os.Truncate(filename, 0); err != nil {
-			return err
-		}
-		imdb.deleteImageAndUpdateUnreferencedObjectsList(name)
-		imdb.deleteNotifiers.sendPlain(name, "delete", imdb.Logger)
-		return nil
+	img, err := imdb.getImageForWriteWithLock(name, authInfo)
+	if err != nil {
+		imdb.Unlock()
+		return err
 	}
+	// Always drop the image, as a failed truncation may leave it corrupted.
+	img.deleting = true
+	imdb.deleteNotifiers.sendPlain(name, "delete", imdb.Logger)
+	imdb.Unlock() // Release lock for file-system operation.
+	filename := filepath.Join(imdb.BaseDirectory, name)
+	err = os.Truncate(filename, 0)
+	imdb.Lock()
+	imdb.deleteImageAndUpdateUnreferencedObjectsList(name)
+	imdb.Unlock()
+	if err != nil {
+		imdb.Logger.Printf("image: %s removed but truncate failed: %s\n",
+			name, err)
+		// Let the caller know if something went wrong.
+		return fmt.Errorf("image: %s removed but truncate failed: %s",
+			name, err)
+	}
+	return nil
 }
 
 // This must be called with the main lock held.
 func (imdb *ImageDataBase) deleteImageAndUpdateUnreferencedObjectsList(
 	name string) {
 	img, _ := imdb.getImageWithLock(name)
-	if img == nil { // May be nil if expiring an already deleted image.
-		return
-	}
 	delete(imdb.imageMap, name)
-	imdb.Params.ObjectServer.AdjustRefcounts(false, img)
+	imdb.Params.ObjectServer.AdjustRefcounts(false, img.image)
 }
 
 func (imdb *ImageDataBase) doWithPendingImage(img *image.Image,
@@ -462,7 +450,7 @@ func (imdb *ImageDataBase) findLatestImage(
 	var imageName string
 	tagMatcher := tagmatcher.New(request.TagsToMatch, false)
 	for name, img := range imdb.imageMap {
-		if img == nil {
+		if img == nil || img.deleting {
 			continue
 		}
 		if request.IgnoreExpiringImages && !img.image.ExpiresAt.IsZero() {
@@ -489,15 +477,8 @@ func (imdb *ImageDataBase) findLatestImage(
 	return imageName, nil
 }
 
-func (imdb *ImageDataBase) getImage(name string) *image.Image {
-	imdb.RLock()
-	defer imdb.RUnlock()
-	img, _ := imdb.getImageWithLock(name)
-	return img
-}
-
 func (imdb *ImageDataBase) getImageArchive(name string) ([]byte, error) {
-	img := imdb.getImage(name)
+	img := imdb.GetImage(name)
 	if img == nil {
 		return nil, fmt.Errorf("image: %s does not exist", name)
 	}
@@ -522,34 +503,65 @@ func (imdb *ImageDataBase) getImageArchive(name string) ([]byte, error) {
 }
 
 func (imdb *ImageDataBase) getImageFileChecksum(name string) []byte {
-	imdb.RLock()
-	defer imdb.RUnlock()
-	img, ok := imdb.getImageTypeWithLock(name)
-	if ok && img != nil {
+	img, _ := imdb.getImageForRead(name)
+	if img != nil {
 		return img.fileChecksum
 	}
 	return nil
 }
 
-func (imdb *ImageDataBase) getImageTypeWithLock(name string) (
+// getImageForRead will return an image for read-only purposes. It returns
+// nil, nil if the image does not exist or is being deleted.
+// It will grab and release the lock.
+func (imdb *ImageDataBase) getImageForRead(name string) (
+	*imageType, *image.Image) {
+	imdb.RLock()
+	defer imdb.RUnlock()
+	return imdb.getImageForReadWithLock(name)
+}
+
+// getImageForReadWithLock will return an image for read-only purposes. It
+// returns nil, nil if the image does not exist or is being deleted.
+func (imdb *ImageDataBase) getImageForReadWithLock(name string) (
+	*imageType, *image.Image) {
+	img, _ := imdb.getImageWithLock(name)
+	if img == nil || img.deleting {
+		return nil, nil
+	}
+	return img, img.image
+}
+
+// getImageForWriteWithLock will return an image for write purposes. It returns
+// an error if the image does not exist or cannot be written to.
+func (imdb *ImageDataBase) getImageForWriteWithLock(name string,
+	authInfo *srpc.AuthInformation) (*imageType, error) {
+	img, ok := imdb.getImageWithLock(name)
+	if !ok {
+		return nil, fmt.Errorf("image: %s does not exist", name)
+	} else if img == nil {
+		return nil, fmt.Errorf("image: %s is being written", name)
+	} else if img.deleting {
+		return nil, fmt.Errorf("image: %s is being deleted", name)
+	} else if img.modifying {
+		return nil, fmt.Errorf("image: %s is being modified", name)
+	} else if err := imdb.checkPermissions(name, img, authInfo); err != nil {
+		return nil, err
+	}
+	return img, nil
+}
+
+// getImageWithLock will return an *imageType and whether the map entry
+// exists. It will return nil, true if the image is being written.
+// This is the lowest-level interface.
+func (imdb *ImageDataBase) getImageWithLock(name string) (
 	*imageType, bool) {
 	img, ok := imdb.imageMap[name]
 	return img, ok
 }
 
-func (imdb *ImageDataBase) getImageWithLock(name string) (*image.Image, bool) {
-	img, ok := imdb.getImageTypeWithLock(name)
-	if img != nil {
-		return img.image, ok
-	}
-	return nil, ok
-}
-
 func (imdb *ImageDataBase) getImageComputedFiles(name string) (
 	[]filesystem.ComputedFile, bool) {
-	imdb.RLock()
-	defer imdb.RUnlock()
-	img, _ := imdb.imageMap[name]
+	img, _ := imdb.getImageForRead(name)
 	if img == nil {
 		return nil, false
 	}
@@ -559,8 +571,8 @@ func (imdb *ImageDataBase) getImageComputedFiles(name string) (
 func (imdb *ImageDataBase) getImageInodes(imageName string,
 	filenames []filesystem.Filename) (proto.GetImageInodesResponse, error) {
 	imdb.Lock()
-	_img, _ := imdb.imageMap[imageName]
-	if _img == nil || _img.image == nil {
+	_img, _ := imdb.getImageForReadWithLock(imageName)
+	if _img == nil {
 		imdb.Unlock()
 		return proto.GetImageInodesResponse{}, nil
 	}
@@ -593,9 +605,7 @@ func (imdb *ImageDataBase) getImageInodes(imageName string,
 }
 
 func (imdb *ImageDataBase) getImageUsageEstimate(name string) (uint64, bool) {
-	imdb.RLock()
-	defer imdb.RUnlock()
-	img, _ := imdb.imageMap[name]
+	img, _ := imdb.getImageForRead(name)
 	if img == nil {
 		return 0, false
 	}
@@ -648,7 +658,7 @@ func (imdb *ImageDataBase) listImages(
 	defer imdb.RUnlock()
 	names := make([]string, 0)
 	for name, img := range imdb.imageMap {
-		if img == nil {
+		if img == nil || img.deleting {
 			continue
 		}
 		if request.IgnoreExpiringImages && !img.image.ExpiresAt.IsZero() {
@@ -880,10 +890,6 @@ func (imdb *ImageDataBase) unregisterMakeDirectoryNotifier(
 // blocked and validation checks have been performed.
 func (imdb *ImageDataBase) writeImage(name string, img *image.Image,
 	exclusive bool) error {
-	computedFiles := img.FileSystem.GetComputedFiles()
-	ownerGroups := stringutil.ConvertListToMap(img.OwnerGroups, false)
-	ownerUsers := stringutil.ConvertListToMap(img.OwnerUsers, false)
-	usageEstimate := img.FileSystem.EstimateUsage(0)
 	filename := filepath.Join(imdb.BaseDirectory, name)
 	fileChecksum, err := writeImage(filename, img, exclusive)
 	if err != nil {
@@ -893,18 +899,19 @@ func (imdb *ImageDataBase) writeImage(name string, img *image.Image,
 		os.Remove(filename)
 		return err
 	}
-	imdb.scheduleExpiration(img, name)
-	imdb.Lock()
-	imdb.imageMap[name] = &imageType{
-		computedFiles: computedFiles,
+	imageEntry := &imageType{
+		computedFiles: img.FileSystem.GetComputedFiles(),
 		fileChecksum:  fileChecksum,
 		image:         img,
-		ownerGroups:   ownerGroups,
-		ownerUsers:    ownerUsers,
-		usageEstimate: usageEstimate,
+		ownerGroups:   stringutil.ConvertListToMap(img.OwnerGroups, false),
+		ownerUsers:    stringutil.ConvertListToMap(img.OwnerUsers, false),
+		usageEstimate: img.FileSystem.EstimateUsage(0),
 	}
+	imdb.Lock()
+	imdb.imageMap[name] = imageEntry
 	imdb.addNotifiers.sendPlain(name, "add", imdb.Logger)
 	imdb.Unlock()
+	imdb.scheduleExpiration(imageEntry, name)
 	return nil
 }
 
