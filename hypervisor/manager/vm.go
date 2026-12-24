@@ -307,6 +307,22 @@ func removeFile(filename string) error {
 	return nil
 }
 
+// renameFile will move oldFilename to newFilename. Unlike os.Remove() and
+// rename(2), oldFilename will be removed if both filenames are hardlinks to the
+// same inode.
+func renameFile(oldFilename, newFilename string) error {
+	if oldFilename == newFilename {
+		return nil
+	}
+	if err := os.Rename(oldFilename, newFilename); err != nil {
+		return err
+	}
+	if err := os.Remove(oldFilename); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
 func sanitiseSnapshotName(name string) (string, error) {
 	if name == "" {
 		return "snapshot", nil
@@ -1528,11 +1544,16 @@ func (m *Manager) createVm(conn *srpc.Conn) error {
 			RootLabel:          vm.rootLabel(false),
 			RoundupPower:       request.RoundupPower,
 		}
-		err = vm.writeRootVolume(conn, client, request.FirmwareType, img,
-			request.SkipBootloader, writeRawOptions, sendUpdate)
+		rootLabel, err := vm.writeRootVolume(conn, client, img, "",
+			request.SkipBootloader, &rootVolume, writeRawOptions, sendUpdate)
 		if err != nil {
 			return sendError(conn, err)
 		}
+		// TODO(rgooch): figure out how to avoid setting these after setup.
+		vm.mutex.Lock()
+		vm.RootFileSystemLabel = rootLabel
+		vm.Volumes[0] = rootVolume
+		vm.mutex.Unlock()
 	} else if request.ImageDataSize > 0 {
 		err := vm.copyRootVolume(request, drainingReader, request.ImageDataSize,
 			rootVolume.Type)
@@ -1917,7 +1938,11 @@ func (m *Manager) discardVmOldImage(ipAddr net.IP,
 	if err := removeFile(vm.getKernelPath() + extension); err != nil {
 		return err
 	}
-	return removeFile(vm.VolumeLocations[0].Filename + extension)
+	rootFilename := vm.VolumeLocations[0].Filename
+	if err := removeFile(rootFilename + ".image" + extension); err != nil {
+		return err
+	}
+	return removeFile(rootFilename + extension)
 }
 
 func (m *Manager) discardVmOldUserData(ipAddr net.IP,
@@ -3260,18 +3285,18 @@ func (m *Manager) patchVmImage(conn *srpc.Conn,
 	}
 	if !request.SkipBackup {
 		oldRootFilename := rootFilename + ".old"
-		if err := os.Rename(rootFilename, oldRootFilename); err != nil {
+		if err := renameFile(rootFilename, oldRootFilename); err != nil {
 			return err
 		}
-		if err := os.Rename(tmpRootFilename, rootFilename); err != nil {
-			os.Rename(oldRootFilename, rootFilename)
+		if err := renameFile(tmpRootFilename, rootFilename); err != nil {
+			renameFile(oldRootFilename, rootFilename)
 			return err
 		}
-		os.Rename(initrdFilename, initrdFilename+".old")
-		os.Rename(kernelFilename, kernelFilename+".old")
+		renameFile(initrdFilename, initrdFilename+".old")
+		renameFile(kernelFilename, kernelFilename+".old")
 	}
-	os.Rename(tmpInitrdFilename, initrdFilename)
-	os.Rename(tmpKernelFilename, kernelFilename)
+	renameFile(tmpInitrdFilename, initrdFilename)
+	renameFile(tmpKernelFilename, kernelFilename)
 	vm.mutex.Lock()
 	haveLock = true
 	vm.ImageName = imageName
@@ -3476,6 +3501,9 @@ func (m *Manager) replaceVmImage(conn *srpc.Conn,
 	defer os.Remove(tmpKernelFilename)
 	tmpRootFilename := vm.VolumeLocations[0].Filename + ".new"
 	defer os.Remove(tmpRootFilename)
+	backingFilename := vm.VolumeLocations[0].Filename + ".image"
+	tmpBackingFilename := backingFilename + ".new"
+	defer os.Remove(tmpBackingFilename)
 	if request.PreDelete {
 		// User has turned off the safeties. There may be messes to clean up.
 		if vm.State != proto.StateStopped {
@@ -3501,6 +3529,7 @@ func (m *Manager) replaceVmImage(conn *srpc.Conn,
 	}
 	newVolume := vm.Volumes[0]
 	newVolume.Format = request.VolumeFormat
+	rootLabel := vm.rootLabelSaved(false)
 	if request.ImageName != "" {
 		if err := drainingReader.Drain(); err != nil {
 			return err
@@ -3522,30 +3551,20 @@ func (m *Manager) replaceVmImage(conn *srpc.Conn,
 			return sendError(conn, err)
 		}
 		request.ImageName = imageName
-		err = sendUpdate(conn, "unpacking image: "+imageName)
-		if err != nil {
-			return err
-		}
-		vm.logger.Printf("Unpacking image: %s\n", imageName)
 		writeRawOptions := util.WriteRawOptions{
 			ArchitectureType:   vm.ArchitectureType,
 			ExtraKernelOptions: vm.ExtraKernelOptions,
 			InitialImageName:   imageName,
 			MinimumFreeBytes:   request.MinimumFreeBytes,
 			OverlayFiles:       request.OverlayFiles,
-			RootLabel:          vm.rootLabelSaved(false),
+			RootLabel:          rootLabel,
 			RoundupPower:       request.RoundupPower,
 		}
-		err = m.writeRaw(vm.VolumeLocations[0], ".new", client,
-			img.image.FileSystem, vm.FirmwareType, writeRawOptions,
-			request.SkipBootloader, vm.logger)
+		rootLabel, err = vm.writeRootVolume(conn, client, img, ".new",
+			request.SkipBootloader, &newVolume, writeRawOptions,
+			sendUpdate)
 		if err != nil {
 			return sendError(conn, err)
-		}
-		if fi, err := os.Stat(tmpRootFilename); err != nil {
-			return sendError(conn, err)
-		} else {
-			newVolume.Size = uint64(fi.Size())
 		}
 	} else if request.ImageDataSize > 0 {
 		newVolume.Size = request.ImageDataSize
@@ -3634,27 +3653,38 @@ func (m *Manager) replaceVmImage(conn *srpc.Conn,
 	}
 	rootFilename := vm.VolumeLocations[0].Filename
 	if request.SkipBackup {
-		if err := os.Rename(tmpRootFilename, rootFilename); err != nil {
+		if err := renameFile(tmpRootFilename, rootFilename); err != nil {
 			return sendError(conn, err)
+		}
+		if err := renameFile(tmpBackingFilename, backingFilename); err != nil {
+			if !os.IsNotExist(err) {
+				return sendError(conn, err)
+			}
 		}
 		vm.Volumes[0].Format = request.VolumeFormat
 	} else {
 		oldRootFilename := vm.VolumeLocations[0].Filename + ".old"
-		if err := os.Rename(rootFilename, oldRootFilename); err != nil {
+		if err := renameFile(rootFilename, oldRootFilename); err != nil {
 			return sendError(conn, err)
 		}
-		if err := os.Rename(tmpRootFilename, rootFilename); err != nil {
-			os.Rename(oldRootFilename, rootFilename)
+		if err := renameFile(tmpRootFilename, rootFilename); err != nil {
+			renameFile(oldRootFilename, rootFilename)
 			return sendError(conn, err)
 		}
-		os.Rename(initrdFilename, initrdFilename+".old")
-		os.Rename(kernelFilename, kernelFilename+".old")
+		renameFile(backingFilename, backingFilename+".old")
+		renameFile(initrdFilename, initrdFilename+".old")
+		renameFile(kernelFilename, kernelFilename+".old")
 	}
-	os.Rename(tmpInitrdFilename, initrdFilename)
-	os.Rename(tmpKernelFilename, kernelFilename)
+	renameFile(tmpBackingFilename, backingFilename)
+	renameFile(tmpInitrdFilename, initrdFilename)
+	renameFile(tmpKernelFilename, kernelFilename)
 	if request.ImageName != "" {
 		vm.ImageName = request.ImageName
 	}
+	if rootLabel == vm.rootLabel(false) {
+		rootLabel = ""
+	}
+	vm.RootFileSystemLabel = rootLabel
 	vm.Volumes[0] = newVolume
 	vm.writeAndSendInfo()
 	if restart && vm.State == proto.StateStopped {
@@ -3691,13 +3721,13 @@ func (m *Manager) replaceVmUserData(ipAddr net.IP, reader io.Reader,
 		return err
 	}
 	defer os.Remove(newFilename)
-	if err := os.Rename(filename, oldFilename); err != nil {
+	if err := renameFile(filename, oldFilename); err != nil {
 		if !os.IsNotExist(err) {
 			return err
 		}
 	}
-	if err := os.Rename(newFilename, filename); err != nil {
-		os.Rename(oldFilename, filename)
+	if err := renameFile(newFilename, filename); err != nil {
+		renameFile(oldFilename, filename)
 		return err
 	}
 	return nil
@@ -3763,13 +3793,15 @@ func (m *Manager) restoreVmImage(ipAddr net.IP,
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(oldRootFilename, rootFilename); err != nil {
+	if err := renameFile(oldRootFilename, rootFilename); err != nil {
 		return err
 	}
+	backingFilename := vm.VolumeLocations[0].Filename + ".image"
+	renameFile(backingFilename+".old", backingFilename)
 	initrdFilename := vm.getInitrdPath()
-	os.Rename(initrdFilename+".old", initrdFilename)
+	renameFile(initrdFilename+".old", initrdFilename)
 	kernelFilename := vm.getKernelPath()
-	os.Rename(kernelFilename+".old", kernelFilename)
+	renameFile(kernelFilename+".old", kernelFilename)
 	vm.Volumes[0].Size = uint64(fi.Size())
 	vm.writeAndSendInfo()
 	return nil
@@ -3784,7 +3816,7 @@ func (m *Manager) restoreVmUserData(ipAddr net.IP,
 	defer vm.mutex.Unlock()
 	filename := filepath.Join(vm.dirname, UserDataFile)
 	oldFilename := filename + ".old"
-	return os.Rename(oldFilename, filename)
+	return renameFile(oldFilename, filename)
 }
 
 func (m *Manager) reorderVmVolumes(ipAddr net.IP,

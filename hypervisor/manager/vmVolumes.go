@@ -181,14 +181,19 @@ func (vm *vmInfoType) setupVolumes(rootVolume proto.Volume,
 	return nil
 }
 
+// writeQcow2RootVolume will write an image as a QCOW2 volume, using a volume
+// cache. If the cached volume is larger than requested, the volume written will
+// be the size of the cached volume.
+// The volume label is returned on success, else "" and an error.
 func (vm *vmInfoType) writeQcow2RootVolume(conn *srpc.Conn, client srpc.ClientI,
-	img *imageType, writeRawOptions util.WriteRawOptions,
-	sendUpdate func(conn *srpc.Conn, message string) error) error {
+	img *imageType, extension string, volume *proto.Volume,
+	writeRawOptions util.WriteRawOptions,
+	sendUpdate func(conn *srpc.Conn, message string) error) (string, error) {
 	if len(writeRawOptions.OverlayDirectories) > 0 {
-		return fmt.Errorf("overlay directories not supported with QCOW2")
+		return "", fmt.Errorf("overlay directories not supported with QCOW2")
 	}
 	if len(writeRawOptions.OverlayFiles) > 0 {
-		return fmt.Errorf("overlay files not supported with QCOW2")
+		return "", fmt.Errorf("overlay files not supported with QCOW2")
 	}
 	imageName := writeRawOptions.InitialImageName
 	volumeDir := vm.VolumeLocations[0].DirectoryToCleanup
@@ -197,89 +202,121 @@ func (vm *vmInfoType) writeQcow2RootVolume(conn *srpc.Conn, client srpc.ClientI,
 		conn, client, img, writeRawOptions.MinimumFreeBytes,
 		writeRawOptions.RoundupPower, sendUpdate, vm.logger)
 	if err != nil {
-		return err
+		return "", err
 	}
 	cacheDir := filepath.Join(cacheParentDir, "cache", imageName)
 	rootPathname := filepath.Join(cacheDir, "root")
-	backingPathname := filepath.Join(volumeDir, "root.image")
+	backingPathname := filepath.Join(volumeDir, "root.image"+extension)
+	if err := removeFile(backingPathname); err != nil {
+		return "", err
+	}
 	if err := os.Link(rootPathname, backingPathname); err != nil {
-		return err
+		return "", err
 	}
 	// Check size in case there was a purge followed by a create before the link
-	fi, err := os.Stat(backingPathname)
+	backingFi, err := os.Stat(backingPathname)
 	if err != nil {
-		return fmt.Errorf("error stating RAW file: %s: %s",
+		return "", fmt.Errorf("error stating RAW file: %s: %s",
 			backingPathname, err)
 	}
-	if uint64(fi.Size()) < vm.Volumes[0].Size {
-		os.Remove(backingPathname)
-		return fmt.Errorf("RAW file: %s too small, need: %s, have: %s",
-			backingPathname, vm.Volumes[0].Size, fi.Size())
+	if uint64(backingFi.Size()) < volume.Size {
+		removeFile(backingPathname)
+		return "", fmt.Errorf("RAW file: %s too small, need: %d, have: %d",
+			backingPathname, volume.Size, backingFi.Size())
 	}
-	os.Link(filepath.Join(cacheDir, "initrd"),
-		filepath.Join(volumeDir, "initrd"))
-	os.Link(filepath.Join(cacheDir, "kernel"),
-		filepath.Join(volumeDir, "kernel"))
+	volume.VirtualSize = uint64(backingFi.Size())
+	initrdPathname := filepath.Join(volumeDir, "initrd"+extension)
+	if err := removeFile(initrdPathname); err != nil {
+		return "", err
+	}
+	err = os.Link(filepath.Join(cacheDir, "initrd"), initrdPathname)
+	if err != nil {
+		return "", err
+	}
+	kernelPathname := filepath.Join(volumeDir, "kernel"+extension)
+	if err := removeFile(kernelPathname); err != nil {
+		return "", err
+	}
+	err = os.Link(filepath.Join(cacheDir, "kernel"), kernelPathname)
+	if err != nil {
+		return "", err
+	}
 	cmd := exec.Command("qemu-img", "create",
 		"-f", "qcow2",
 		"-b", "root.image",
 		"-F", "raw",
-		vm.VolumeLocations[0].Filename)
+		"-u",
+		vm.VolumeLocations[0].Filename+extension,
+		fmt.Sprintf("%d", backingFi.Size()),
+	)
 	cmd.Dir = volumeDir
 	output, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("error running %v: %s: %s",
+		return "", fmt.Errorf("error running %v: %s: %s",
 			cmd.Args, err, string(output))
 	}
-	err = os.Chmod(vm.VolumeLocations[0].Filename, fsutil.PrivateFilePerms)
+	err = os.Chmod(vm.VolumeLocations[0].Filename+extension,
+		fsutil.PrivateFilePerms)
 	if err != nil {
-		return err
+		return "", err
 	}
-	vm.RootFileSystemLabel = "rootfs@image"
-	return nil
+	rootFi, err := os.Stat(vm.VolumeLocations[0].Filename + extension)
+	if err != nil {
+		return "", err
+	}
+	volume.Size = uint64(rootFi.Size())
+	return "rootfs@image", nil
 }
 
+// writeRawRootVolume will write an image as a RAW volume.
+// The volume label is returned on success, and may be "" for the default.
 func (vm *vmInfoType) writeRawRootVolume(conn *srpc.Conn, client srpc.ClientI,
-	firmwareType proto.FirmwareType, img *imageType,
-	skipBootloader bool, writeRawOptions util.WriteRawOptions,
-	sendUpdate func(conn *srpc.Conn, message string) error) error {
+	img *imageType, extension string, skipBootloader bool, volume *proto.Volume,
+	writeRawOptions util.WriteRawOptions,
+	sendUpdate func(conn *srpc.Conn, message string) error) (string, error) {
 	imageName := writeRawOptions.InitialImageName
 	if err := sendUpdate(conn, "unpacking image: "+imageName); err != nil {
-		return err
+		return "", err
 	}
 	vm.logger.Printf("Unpacking image: %s\n", imageName)
 	fs := img.image.FileSystem
-	err := vm.manager.writeRaw(vm.VolumeLocations[0], "", client, fs,
-		firmwareType, writeRawOptions, skipBootloader, vm.logger)
+	err := vm.manager.writeRaw(vm.VolumeLocations[0], extension, client, fs,
+		vm.FirmwareType, writeRawOptions, skipBootloader, vm.logger)
 	if err != nil {
-		return err
+		return "", err
 	}
-	if fi, err := os.Stat(vm.VolumeLocations[0].Filename); err != nil {
-		return err
-	} else if vm.Volumes[0].Size != uint64(fi.Size()) {
-		vm.logger.Printf("Changing root volume size from: %s to: %s\n",
-			format.FormatBytes(vm.Volumes[0].Size),
-			format.FormatBytes(uint64(fi.Size())))
-		vm.mutex.Lock()
-		vm.Volumes[0].Size = uint64(fi.Size())
-		vm.mutex.Unlock()
+	volumePathname := vm.VolumeLocations[0].Filename + extension
+	fi, err := os.Stat(volumePathname)
+	if err != nil {
+		return "",
+			fmt.Errorf("error stating RAW file: %s: %s", volumePathname, err)
 	}
-	return nil
+	volume.Size = uint64(fi.Size())
+	volume.VirtualSize = 0
+	if writeRawOptions.RootLabel == vm.rootLabel(false) {
+		return "", nil
+	}
+	return writeRawOptions.RootLabel, nil
 }
 
+// writeRootVolume will write a root volume.
+// The volume label is returned on success, and may be "" for the default.
 func (vm *vmInfoType) writeRootVolume(conn *srpc.Conn, client srpc.ClientI,
-	firmwareType proto.FirmwareType, img *imageType,
-	skipBootloader bool, writeRawOptions util.WriteRawOptions,
-	sendUpdate func(conn *srpc.Conn, message string) error) error {
-	switch vm.Volumes[0].Format {
+	img *imageType, extension string, skipBootloader bool,
+	volume *proto.Volume, writeRawOptions util.WriteRawOptions,
+	sendUpdate func(conn *srpc.Conn, message string) error) (string, error) {
+	switch volume.Format {
 	case proto.VolumeFormatRaw:
-		return vm.writeRawRootVolume(conn, client, firmwareType, img,
-			skipBootloader, writeRawOptions, sendUpdate)
+		return vm.writeRawRootVolume(conn, client, img, extension,
+			skipBootloader, volume, writeRawOptions, sendUpdate)
 	case proto.VolumeFormatQCOW2:
-		return vm.writeQcow2RootVolume(conn, client, img, writeRawOptions,
-			sendUpdate)
+		if !skipBootloader {
+			return "", fmt.Errorf("bootloader not supported with QCOW2")
+		}
+		return vm.writeQcow2RootVolume(conn, client, img, extension, volume,
+			writeRawOptions, sendUpdate)
 	default:
-		return fmt.Errorf("unsupported root volume format: %s",
-			vm.Volumes[0].Format)
+		return "",
+			fmt.Errorf("unsupported root volume format: %s", volume.Format)
 	}
 }
