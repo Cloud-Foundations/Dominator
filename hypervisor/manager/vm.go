@@ -3305,12 +3305,17 @@ func (m *Manager) patchVmImage(conn *srpc.Conn,
 		vm.setState(proto.StateStarting)
 		sendVmPatchImageMessage(conn, "starting VM")
 		vm.mutex.Unlock()
+		haveLock = false
 		_, err := vm.startManaging(0, false, false)
-		vm.mutex.Lock()
 		if err != nil {
 			return err
 		}
+	} else {
+		vm.mutex.Unlock()
+		haveLock = false
 	}
+	// VM should be unlocked at this point, so that slow defer operations run
+	// without the lock.
 	return nil
 }
 
@@ -3691,12 +3696,17 @@ func (m *Manager) replaceVmImage(conn *srpc.Conn,
 		vm.setState(proto.StateStarting)
 		sendUpdate(conn, "starting VM")
 		vm.mutex.Unlock()
+		haveLock = false
 		_, err := vm.startManaging(0, false, false)
-		vm.mutex.Lock()
 		if err != nil {
 			sendError(conn, err)
 		}
+	} else {
+		vm.mutex.Unlock()
+		haveLock = false
 	}
+	// VM should be unlocked at this point, so that slow defer operations run
+	// without the lock.
 	response := proto.ReplaceVmImageResponse{
 		Final: true,
 	}
@@ -3712,8 +3722,10 @@ func (m *Manager) replaceVmUserData(ipAddr net.IP, reader io.Reader,
 	if err != nil {
 		return err
 	}
-	defer vm.mutex.Unlock()
 	filename := filepath.Join(vm.dirname, UserDataFile)
+	vm.blockMutations = true
+	vm.mutex.Unlock()
+	defer vm.allowMutationsAndUnlock(false)
 	oldFilename := filename + ".old"
 	newFilename := filename + ".new"
 	err = fsutil.CopyToFile(newFilename, fsutil.PrivateFilePerms, reader, size)
@@ -3897,19 +3909,22 @@ func (m *Manager) reorderVmVolumes(ipAddr net.IP,
 
 func (m *Manager) scanVmRoot(ipAddr net.IP, authInfo *srpc.AuthInformation,
 	scanFilter *filter.Filter) (*filesystem.FileSystem, error) {
-	vm, err := m.getVmLockAndAuth(ipAddr, false, authInfo, nil)
+	vm, err := m.getVmLockAndAuth(ipAddr, true, authInfo, nil)
 	if err != nil {
 		return nil, err
 	}
-	defer vm.mutex.RUnlock()
+	if vm.State != proto.StateStopped {
+		vm.mutex.Unlock()
+		return nil, errors.New("VM is not stopped")
+	}
+	vm.blockMutations = true
+	vm.mutex.Unlock()
+	defer vm.allowMutationsAndUnlock(false)
 	return vm.scanVmRoot(scanFilter)
 }
 
 func (vm *vmInfoType) scanVmRoot(scanFilter *filter.Filter) (
 	*filesystem.FileSystem, error) {
-	if vm.State != proto.StateStopped {
-		return nil, errors.New("VM is not stopped")
-	}
 	rootDir, err := ioutil.TempDir(vm.dirname, "root")
 	if err != nil {
 		return nil, err
