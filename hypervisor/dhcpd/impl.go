@@ -465,7 +465,7 @@ func (s *DhcpServer) makeDynamicLease(macAddr string, subnet *subnetType,
 					IpAddress:  util.CopyIP(reqIP),
 					MacAddress: macAddr,
 				},
-					expires: time.Now().Add(time.Second * 10),
+					expires: time.Now().Add(time.Minute),
 					subnet:  subnet,
 				}
 				s.dynamicLeases[macAddr] = &lease
@@ -486,12 +486,15 @@ func (s *DhcpServer) makeDynamicLease(macAddr string, subnet *subnetType,
 		testIp := util.CopyIP(subnet.nextDynamicIP)
 		testIpString := testIp.String()
 		util.IncrementIP(subnet.nextDynamicIP)
+		if subnet.nextDynamicIP.Equal(stopIP) {
+			copy(subnet.nextDynamicIP, subnet.FirstDynamicIP)
+		}
 		if _, ok := s.ipAddrToMacAddr[testIpString]; !ok {
 			lease := leaseType{Address: proto.Address{
 				IpAddress:  testIp,
 				MacAddress: macAddr,
 			},
-				expires: time.Now().Add(time.Second * 10),
+				expires: time.Now().Add(time.Minute),
 				subnet:  subnet,
 			}
 			s.dynamicLeases[macAddr] = &lease
@@ -501,9 +504,6 @@ func (s *DhcpServer) makeDynamicLease(macAddr string, subnet *subnetType,
 			default:
 			}
 			return &lease
-		}
-		if subnet.nextDynamicIP.Equal(stopIP) {
-			copy(subnet.nextDynamicIP, subnet.FirstDynamicIP)
 		}
 		if initialIp.Equal(subnet.nextDynamicIP) {
 			break
