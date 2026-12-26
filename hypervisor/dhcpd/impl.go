@@ -86,6 +86,14 @@ func listMyIPs() (map[string][]net.IP, []net.IP, error) {
 	return ifMap, IPs, nil
 }
 
+func newSubnetsCapacity(subnets []*subnetType) int {
+	cap := len(subnets) - 1
+	if cap < 0 {
+		cap = 0
+	}
+	return cap
+}
+
 func newServer(interfaceNames []string, dynamicLeasesFile string,
 	logger log.DebugLogger) (
 	*DhcpServer, error) {
@@ -634,7 +642,7 @@ func (s *DhcpServer) removeLease(ipAddr net.IP) {
 func (s *DhcpServer) removeSubnet(subnetId string) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	subnets := make([]*subnetType, 0, len(s.subnets)-1)
+	subnets := make([]*subnetType, 0, newSubnetsCapacity(s.subnets))
 	var subnetToDelete *subnetType
 	for _, subnet := range s.subnets {
 		if subnet.Id == subnetId {
@@ -647,9 +655,9 @@ func (s *DhcpServer) removeSubnet(subnetId string) {
 	if subnetToDelete == nil {
 		return
 	}
-	for name, subnets := range s.interfaceSubnets {
-		subnets := make([]*subnetType, 0, len(subnets)-1)
-		for _, subnet := range subnets {
+	for name, ifSubnets := range s.interfaceSubnets {
+		subnets := make([]*subnetType, 0, newSubnetsCapacity(ifSubnets))
+		for _, subnet := range ifSubnets {
 			if subnet == subnetToDelete {
 				s.logger.Printf("detaching subnet GW: %s from interface: %s\n",
 					subnet.IpGateway, name)
