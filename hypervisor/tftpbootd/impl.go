@@ -23,13 +23,15 @@ import (
 
 const tftpbootPrefix = "/tftpboot"
 
-func cleanPath(filename string) string {
-	if strings.HasPrefix(filename, tftpbootPrefix) {
-		return filename[len(tftpbootPrefix):]
+func cleanPath(filename string) (string, error) {
+	if filename == "" {
+		return "", errors.New("invalid filename")
+	} else if strings.HasPrefix(filename, tftpbootPrefix) {
+		return filename[len(tftpbootPrefix):], nil
 	} else if filename[0] != '/' {
-		return "/" + filename
+		return "/" + filename, nil
 	} else {
-		return filename
+		return filename, nil
 	}
 }
 
@@ -162,7 +164,10 @@ func (s *TftpbootServer) imageServerClientCloser() {
 }
 
 func (s *TftpbootServer) readHandler(filename string, rf io.ReaderFrom) error {
-	filename = cleanPath(filename)
+	filename, err := cleanPath(filename)
+	if err != nil {
+		return err
+	}
 	rAddr := rf.(tftp.OutgoingTransfer).RemoteAddr().IP.String()
 	logger := prefixlogger.New("tftpd("+rAddr+":"+filename+"): ", s.logger)
 	logger.Debugln(1, "received request")
@@ -217,7 +222,12 @@ func (s *TftpbootServer) registerFiles(ipAddr net.IP, files map[string][]byte) {
 	cleanedFiles := make(map[string][]byte, len(files))
 	var totalSize uint64
 	for filename, data := range files {
-		cleanedFiles[cleanPath(filename)] = data
+		filename, err := cleanPath(filename)
+		if err != nil {
+			s.logger.Println("invalid filename")
+			continue
+		}
+		cleanedFiles[filename] = data
 		totalSize += uint64(len(data))
 	}
 	s.logger.Debugf(0, "registering %d files for: %s, %s\n",
