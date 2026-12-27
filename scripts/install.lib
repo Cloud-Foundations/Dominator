@@ -101,8 +101,14 @@ install_all ()
     local -r service="$1"
 
     $echo mkdir -p /etc/ssl/$service || exit
-    $echo cp -p ssl/*CA*.pem /etc/ssl || exit
-    $echo cp -p ssl/$service/*.pem /etc/ssl/$service
+    for file in ssl/*CA*.pem; do
+        [ -e "$file" ] || continue
+        $echo cp -p "$file" /etc/ssl || exit
+    done
+    for file in ssl/$service/*.pem; do
+        [ -e "$file" ] || continue
+        $echo cp -p "$file" /etc/ssl/$service
+    done
     $echo mkdir -p /usr/local/sbin || exit
     $echo cp -p bin/* /usr/local/sbin || exit
     $echo mkdir -p /etc/health-agent/tests.d
