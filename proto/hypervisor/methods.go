@@ -510,6 +510,8 @@ func (subnet *Subnet) Shrink() {
 	for index, ipAddr := range subnet.DomainNameServers {
 		subnet.DomainNameServers[index] = ShrinkIP(ipAddr)
 	}
+	subnet.FirstDynamicIP = ShrinkIP(subnet.FirstDynamicIP)
+	subnet.LastDynamicIP = ShrinkIP(subnet.LastDynamicIP)
 }
 
 func (left *VmInfo) Equal(right *VmInfo) bool {
