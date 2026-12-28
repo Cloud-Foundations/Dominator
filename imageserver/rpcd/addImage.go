@@ -12,6 +12,9 @@ import (
 func (t *srpcType) AddImage(conn *srpc.Conn,
 	request imageserver.AddImageRequest,
 	reply *imageserver.AddImageResponse) error {
+	if request.Image == nil {
+		return errors.New("nil image")
+	}
 	request.Image.CreatedBy = conn.Username() // Must always set this field.
 	request.Image.CreatedOn = time.Now()      // Must always set this field.
 	return t.AddImageTrusted(conn, request, reply)
@@ -22,9 +25,6 @@ func (t *srpcType) AddImageTrusted(conn *srpc.Conn,
 	reply *imageserver.AddImageResponse) error {
 	if t.imageDataBase.CheckImage(request.ImageName) {
 		return errors.New("image already exists")
-	}
-	if request.Image == nil {
-		return errors.New("nil image")
 	}
 	if request.Image.FileSystem == nil {
 		return errors.New("nil file-system")
