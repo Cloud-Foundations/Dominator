@@ -79,9 +79,15 @@ func writeImage(filename string, img *image.Image, exclusive bool) (
 
 func (imdb *ImageDataBase) addImage(img *image.Image, name string,
 	authInfo *srpc.AuthInformation) error {
-	if err := imdb.checkPermissions(name, nil, authInfo); err != nil {
+	if err := imdb.checkExpiration(img.ExpiresAt, authInfo); err != nil {
 		return err
 	}
+	imdb.RLock()
+	if err := imdb.checkPermissions(name, nil, authInfo); err != nil {
+		imdb.RUnlock()
+		return err
+	}
+	imdb.RUnlock()
 	if err := img.Verify(); err != nil {
 		return err
 	}
@@ -338,12 +344,12 @@ func (imdb *ImageDataBase) updateDirectoryMetadataFile(
 		}
 		return os.Remove(filename)
 	}
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_RDWR,
-		fsutil.PublicFilePerms)
+	file, err := fsutil.CreateRenamingWriter(filename, fsutil.PublicFilePerms)
 	if err != nil {
 		return err
 	}
 	if err := writeDirectoryMetadata(file, directory.Metadata); err != nil {
+		file.Abort()
 		file.Close()
 		return err
 	}
@@ -388,6 +394,22 @@ func (imdb *ImageDataBase) deleteDirectory(name string,
 		return errors.New("directory: " + name + " does not exist")
 	} else {
 		dirname := filepath.Join(imdb.BaseDirectory, name)
+		filenames, err := fsutil.ReadDirnames(dirname, false)
+		if err != nil {
+			return err
+		}
+		if len(filenames) > 1 {
+			return fmt.Errorf("directory not empty")
+		}
+		if len(filenames) == 1 {
+			if filenames[0] != metadataFile {
+				return fmt.Errorf("directory not empty")
+			}
+			filename := filepath.Join(dirname, metadataFile)
+			if err := os.Remove(filename); err != nil {
+				return err
+			}
+		}
 		if err := os.Remove(dirname); err != nil {
 			return err
 		}
