@@ -79,15 +79,9 @@ func writeImage(filename string, img *image.Image, exclusive bool) (
 
 func (imdb *ImageDataBase) addImage(img *image.Image, name string,
 	authInfo *srpc.AuthInformation) error {
-	if err := imdb.checkExpiration(img.ExpiresAt, authInfo); err != nil {
+	if err := imdb.CheckAddAllowed(img, name, authInfo); err != nil {
 		return err
 	}
-	imdb.RLock()
-	if err := imdb.checkPermissions(name, nil, authInfo); err != nil {
-		imdb.RUnlock()
-		return err
-	}
-	imdb.RUnlock()
 	if err := img.Verify(); err != nil {
 		return err
 	}
@@ -162,6 +156,23 @@ func (imdb *ImageDataBase) changeImageExpiration(name string,
 	img.fileChecksum = fileChecksum
 	imdb.addNotifiers.sendPlain(name, "add", imdb.Logger)
 	return true, nil
+}
+
+func (imdb *ImageDataBase) checkAddAllowed(img *image.Image, name string,
+	authInfo *srpc.AuthInformation) error {
+	if img == nil {
+		return errors.New("nil image")
+	}
+	if err := imdb.checkExpiration(img.ExpiresAt, authInfo); err != nil {
+		return err
+	}
+	imdb.RLock()
+	if err := imdb.checkPermissions(name, nil, authInfo); err != nil {
+		imdb.RUnlock()
+		return err
+	}
+	imdb.RUnlock()
+	return nil
 }
 
 // This must be called with the lock held.
