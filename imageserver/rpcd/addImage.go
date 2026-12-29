@@ -12,8 +12,10 @@ import (
 func (t *srpcType) AddImage(conn *srpc.Conn,
 	request imageserver.AddImageRequest,
 	reply *imageserver.AddImageResponse) error {
-	if request.Image == nil {
-		return errors.New("nil image")
+	err := t.imageDataBase.CheckAddAllowed(request.Image, request.ImageName,
+		conn.GetAuthInformation())
+	if err != nil {
+		return err
 	}
 	request.Image.CreatedBy = conn.Username() // Must always set this field.
 	request.Image.CreatedOn = time.Now()      // Must always set this field.
@@ -23,6 +25,9 @@ func (t *srpcType) AddImage(conn *srpc.Conn,
 func (t *srpcType) AddImageTrusted(conn *srpc.Conn,
 	request imageserver.AddImageRequest,
 	reply *imageserver.AddImageResponse) error {
+	if request.Image == nil {
+		return errors.New("nil image")
+	}
 	if t.imageDataBase.CheckImage(request.ImageName) {
 		return errors.New("image already exists")
 	}
@@ -58,6 +63,7 @@ func (t *srpcType) injectImage(conn *srpc.Conn,
 	if err != nil {
 		return err
 	}
+	defer masterClient.Close()
 	return iclient.AddImageTrusted(masterClient, request.ImageName,
 		request.Image)
 }
