@@ -867,10 +867,16 @@ func (imdb *ImageDataBase) restoreImageFromArchive(
 	if err != nil {
 		return err
 	}
-	archive := bytes.NewReader(req.ArchiveData)
 	mac := hmac.New(sha512.New, secret)
+	if len(req.ArchiveData) <= mac.Size() {
+		return errors.New("archive too short")
+	}
+	payload := req.ArchiveData[:len(req.ArchiveData)-mac.Size()]
+	providedMac := req.ArchiveData[len(req.ArchiveData)-mac.Size():]
+	mac.Write(payload)
+	expectedMac := mac.Sum(nil)
 	var imageArchive proto.ImageArchive
-	err = gob.NewDecoder(io.TeeReader(archive, mac)).Decode(&imageArchive)
+	err = gob.NewDecoder(bytes.NewReader(payload)).Decode(&imageArchive)
 	if err != nil {
 		return err
 	}
@@ -902,11 +908,6 @@ func (imdb *ImageDataBase) restoreImageFromArchive(
 			imdb.Unlock()
 		}
 	}()
-	providedMac, err := io.ReadAll(archive)
-	if err != nil {
-		return err
-	}
-	expectedMac := mac.Sum(nil)
 	checksumMatches := hmac.Equal(providedMac, expectedMac)
 	if !checksumMatches {
 		img.CreatedBy = authInfo.Username
