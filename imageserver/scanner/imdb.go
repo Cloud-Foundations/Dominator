@@ -32,6 +32,24 @@ var (
 	errNoAuthInfo = errors.New("no authentication information")
 )
 
+// validateName will validate if an image or directory name is valid.
+func validateName(name string) error {
+	leafName := path.Base(name)
+	if leafName[0] == '.' {
+		return errors.New("leaf name cannot start with '.'")
+	}
+	if name[0] == '/' {
+		return errors.New("name cannot start with '/'")
+	}
+	if strings.HasPrefix(name, "..") {
+		return errors.New(`name cannot start with ".."`)
+	}
+	if leafName[len(leafName)-1] == '~' {
+		return errors.New("name cannot end with '~'")
+	}
+	return nil
+}
+
 // writeImage will write an image to the specified filename, ensuring that a
 // failure during the process will not leave a corrupted/truncated file.
 // The file checksum is returned.
@@ -79,6 +97,9 @@ func writeImage(filename string, img *image.Image, exclusive bool) (
 
 func (imdb *ImageDataBase) addImage(img *image.Image, name string,
 	authInfo *srpc.AuthInformation) error {
+	if path.Clean(name) != name {
+		return errors.New("name is not clean")
+	}
 	if err := imdb.CheckAddAllowed(img, name, authInfo); err != nil {
 		return err
 	}
@@ -162,6 +183,12 @@ func (imdb *ImageDataBase) checkAddAllowed(img *image.Image, name string,
 	authInfo *srpc.AuthInformation) error {
 	if img == nil {
 		return errors.New("nil image")
+	}
+	if path.Clean(name) != name {
+		return errors.New("name is not clean")
+	}
+	if err := validateName(name); err != nil {
+		return err
 	}
 	if err := imdb.checkExpiration(img.ExpiresAt, authInfo); err != nil {
 		return err
@@ -724,6 +751,9 @@ func newDirectoryMatcher(directoryName string) func(name string) bool {
 
 func (imdb *ImageDataBase) makeDirectory(directory image.Directory,
 	authInfo *srpc.AuthInformation, userRpc bool) error {
+	if path.Clean(directory.Name) != directory.Name {
+		return errors.New("name is not clean")
+	}
 	imdb.Lock()
 	defer imdb.Unlock()
 	return imdb.makeDirectoryWithLock(directory, authInfo, userRpc)
@@ -731,8 +761,11 @@ func (imdb *ImageDataBase) makeDirectory(directory image.Directory,
 
 func (imdb *ImageDataBase) makeDirectoryAll(dirname string,
 	authInfo *srpc.AuthInformation) error {
-	if dirname == "." {
-		return errors.New("cannot create root directory")
+	if path.Clean(dirname) != dirname {
+		return errors.New("name is not clean")
+	}
+	if err := validateName(dirname); err != nil {
+		return err
 	}
 	imdb.Lock()
 	defer imdb.Unlock()
@@ -757,6 +790,11 @@ func (imdb *ImageDataBase) makeDirectoryAllRecurse(dirname string,
 
 func (imdb *ImageDataBase) makeDirectoryWithLock(directory image.Directory,
 	authInfo *srpc.AuthInformation, userRpc bool) error {
+	if !userRpc && directory.Name == "." {
+		// OK: needed for replication.
+	} else if err := validateName(directory.Name); err != nil {
+		return err
+	}
 	directory.Name = filepath.Clean(directory.Name)
 	pathname := filepath.Join(imdb.BaseDirectory, directory.Name)
 	oldDirectoryMetadata, ok := imdb.directoryMap[directory.Name]
