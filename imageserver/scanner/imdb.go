@@ -563,7 +563,7 @@ func (imdb *ImageDataBase) getImageArchive(name string) ([]byte, error) {
 }
 
 func (imdb *ImageDataBase) getImageFileChecksum(name string) []byte {
-	img, _ := imdb.getImageForRead(name)
+	img, _ := imdb.getImageForRead(name, false)
 	if img != nil {
 		return img.fileChecksum
 	}
@@ -572,12 +572,19 @@ func (imdb *ImageDataBase) getImageFileChecksum(name string) []byte {
 
 // getImageForRead will return an image for read-only purposes. It returns
 // nil, nil if the image does not exist or is being deleted.
+// If makeCopy is true, a copy of *image.Image is made, so that mutable fields
+// like ExpiresAt do not change.
 // It will grab and release the lock.
-func (imdb *ImageDataBase) getImageForRead(name string) (
+func (imdb *ImageDataBase) getImageForRead(name string, makeCopy bool) (
 	*imageType, *image.Image) {
 	imdb.RLock()
 	defer imdb.RUnlock()
-	return imdb.getImageForReadWithLock(name)
+	img, imag := imdb.getImageForReadWithLock(name)
+	if !makeCopy || imag == nil {
+		return img, imag
+	}
+	imagCopy := *imag
+	return img, &imagCopy
 }
 
 // getImageForReadWithLock will return an image for read-only purposes. It
@@ -621,7 +628,7 @@ func (imdb *ImageDataBase) getImageWithLock(name string) (
 
 func (imdb *ImageDataBase) getImageComputedFiles(name string) (
 	[]filesystem.ComputedFile, bool) {
-	img, _ := imdb.getImageForRead(name)
+	img, _ := imdb.getImageForRead(name, false)
 	if img == nil {
 		return nil, false
 	}
@@ -665,7 +672,7 @@ func (imdb *ImageDataBase) getImageInodes(imageName string,
 }
 
 func (imdb *ImageDataBase) getImageUsageEstimate(name string) (uint64, bool) {
-	img, _ := imdb.getImageForRead(name)
+	img, _ := imdb.getImageForRead(name, false)
 	if img == nil {
 		return 0, false
 	}

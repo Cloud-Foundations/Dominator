@@ -156,7 +156,7 @@ func (imdb *ImageDataBase) FindLatestImage(
 }
 
 func (imdb *ImageDataBase) GetImage(name string) *image.Image {
-	_, img := imdb.getImageForRead(name)
+	_, img := imdb.getImageForRead(name, true)
 	return img
 }
 
