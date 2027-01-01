@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"time"
 
 	imageclient "github.com/Cloud-Foundations/Dominator/imageserver/client"
@@ -92,13 +93,13 @@ func (t *srpcType) getUpdates(conn *srpc.Conn,
 		switch imageUpdate.Operation {
 		case imageserver.OperationAddImage:
 			if imageUpdate.Name == "" { // Initial list has been sent.
-				if initialDirectories != nil {
-					t.deleteMissingDirectories(initialDirectories)
-					initialDirectories = nil
-				}
 				if initialImages != nil {
 					t.deleteMissingImages(initialImages)
 					initialImages = nil
+				}
+				if initialDirectories != nil {
+					t.deleteMissingDirectories(initialDirectories)
+					initialDirectories = nil
 				}
 				if *finishedReplication != nil {
 					close(*finishedReplication)
@@ -180,6 +181,9 @@ func (t *srpcType) deleteMissingDirectories(
 			missingDirectories = append(missingDirectories, directory.Name)
 		}
 	}
+	sort.Slice(missingDirectories, func(left, right int) bool {
+		return len(missingDirectories[left]) > len(missingDirectories[right])
+	})
 	for _, dirname := range missingDirectories {
 		t.logger.Printf("Replicator(%s): delete missing directory\n", dirname)
 		err := t.imageDataBase.DeleteDirectory(dirname,
@@ -271,7 +275,9 @@ func (t *srpcType) addImage(name string) error {
 		logger.Println("ignoring expiring image in archiver mode")
 		return nil
 	}
-	img.FileSystem.RebuildInodePointers()
+	if err := img.FileSystem.RebuildInodePointers(); err != nil {
+		return err
+	}
 	err = t.imageDataBase.DoWithPendingImage(img, func() error {
 		if err := t.getMissingObjects(img, client, logger); err != nil {
 			client.Close()

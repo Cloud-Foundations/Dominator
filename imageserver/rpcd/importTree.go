@@ -137,7 +137,9 @@ func (t *srpcType) importTree(conn *srpc.Conn,
 		ExpiresAt:  request.ExpiresAt,
 		FileSystem: fileSystem,
 	}
-	img.FileSystem.RebuildInodePointers()
+	if err := img.FileSystem.RebuildInodePointers(); err != nil {
+		return err
+	}
 	err = t.imageDataBase.AddImage(img, imageName, conn.GetAuthInformation())
 	if err != nil {
 		t.logger.Printf("%s: error adding image: %s", logPrefix, err)
@@ -200,7 +202,7 @@ func (g *combinedGetter) getDataReader(hashVal hash.Hash, isTree bool) (
 	}
 	rc.Close()
 	if computedHash != hashVal {
-		return nil, 0, fmt.Errorf("claimed hash: %x != computed hash: %",
+		return nil, 0, fmt.Errorf("claimed hash: %x != computed hash: %x",
 			hashVal, computedHash)
 	}
 	if added {
@@ -210,7 +212,7 @@ func (g *combinedGetter) getDataReader(hashVal hash.Hash, isTree bool) (
 		g.mutex.Unlock()
 	}
 	size, rc, err = g.objSrv.GetObject(hashVal)
-	return rc, size, nil
+	return rc, size, err
 }
 
 func (g *combinedGetter) importObjects(hashes []hash.Hash,
@@ -250,7 +252,7 @@ func (g *combinedGetter) importObject(hashVal hash.Hash) error {
 		return err
 	}
 	if computedHash != hashVal {
-		return fmt.Errorf("claimed hash: %x != computed hash: %",
+		return fmt.Errorf("claimed hash: %x != computed hash: %x",
 			hashVal, computedHash)
 	}
 	if added {

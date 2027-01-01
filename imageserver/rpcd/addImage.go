@@ -43,7 +43,9 @@ func (t *srpcType) AddImageTrusted(conn *srpc.Conn,
 	if err := t.injectImage(conn, request); err != nil {
 		return err
 	}
-	request.Image.FileSystem.RebuildInodePointers()
+	if err := request.Image.FileSystem.RebuildInodePointers(); err != nil {
+		return err
+	}
 	username := request.Image.CreatedBy
 	if username == "" {
 		t.logger.Printf("AddImage(%s)\n", request.ImageName)
