@@ -32,6 +32,27 @@ var (
 	errNoAuthInfo = errors.New("no authentication information")
 )
 
+// validateName will validate if an image or directory name is valid.
+func validateName(name string) error {
+	leafName := path.Base(name)
+	if leafName[0] == '.' {
+		return errors.New("leaf name cannot start with '.'")
+	}
+	if name[0] == '/' {
+		return errors.New("name cannot start with '/'")
+	}
+	if strings.HasPrefix(name, "..") {
+		return errors.New(`name cannot start with ".."`)
+	}
+	if leafName[len(leafName)-1] == '~' {
+		return errors.New("name cannot end with '~'")
+	}
+	if strings.ContainsRune(name, '\n') {
+		return errors.New("name cannot contain newline")
+	}
+	return nil
+}
+
 // writeImage will write an image to the specified filename, ensuring that a
 // failure during the process will not leave a corrupted/truncated file.
 // The file checksum is returned.
@@ -79,7 +100,10 @@ func writeImage(filename string, img *image.Image, exclusive bool) (
 
 func (imdb *ImageDataBase) addImage(img *image.Image, name string,
 	authInfo *srpc.AuthInformation) error {
-	if err := imdb.checkPermissions(name, nil, authInfo); err != nil {
+	if path.Clean(name) != name {
+		return errors.New("name is not clean")
+	}
+	if err := imdb.CheckAddAllowed(img, name, authInfo); err != nil {
 		return err
 	}
 	if err := img.Verify(); err != nil {
@@ -156,6 +180,29 @@ func (imdb *ImageDataBase) changeImageExpiration(name string,
 	img.fileChecksum = fileChecksum
 	imdb.addNotifiers.sendPlain(name, "add", imdb.Logger)
 	return true, nil
+}
+
+func (imdb *ImageDataBase) checkAddAllowed(img *image.Image, name string,
+	authInfo *srpc.AuthInformation) error {
+	if img == nil {
+		return errors.New("nil image")
+	}
+	if path.Clean(name) != name {
+		return errors.New("name is not clean")
+	}
+	if err := validateName(name); err != nil {
+		return err
+	}
+	if err := imdb.checkExpiration(img.ExpiresAt, authInfo); err != nil {
+		return err
+	}
+	imdb.RLock()
+	if err := imdb.checkPermissions(name, nil, authInfo); err != nil {
+		imdb.RUnlock()
+		return err
+	}
+	imdb.RUnlock()
+	return nil
 }
 
 // This must be called with the lock held.
@@ -338,12 +385,12 @@ func (imdb *ImageDataBase) updateDirectoryMetadataFile(
 		}
 		return os.Remove(filename)
 	}
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_RDWR,
-		fsutil.PublicFilePerms)
+	file, err := fsutil.CreateRenamingWriter(filename, fsutil.PublicFilePerms)
 	if err != nil {
 		return err
 	}
 	if err := writeDirectoryMetadata(file, directory.Metadata); err != nil {
+		file.Abort()
 		file.Close()
 		return err
 	}
@@ -388,6 +435,22 @@ func (imdb *ImageDataBase) deleteDirectory(name string,
 		return errors.New("directory: " + name + " does not exist")
 	} else {
 		dirname := filepath.Join(imdb.BaseDirectory, name)
+		filenames, err := fsutil.ReadDirnames(dirname, false)
+		if err != nil {
+			return err
+		}
+		if len(filenames) > 1 {
+			return fmt.Errorf("directory not empty")
+		}
+		if len(filenames) == 1 {
+			if filenames[0] != metadataFile {
+				return fmt.Errorf("directory not empty")
+			}
+			filename := filepath.Join(dirname, metadataFile)
+			if err := os.Remove(filename); err != nil {
+				return err
+			}
+		}
 		if err := os.Remove(dirname); err != nil {
 			return err
 		}
@@ -503,7 +566,7 @@ func (imdb *ImageDataBase) getImageArchive(name string) ([]byte, error) {
 }
 
 func (imdb *ImageDataBase) getImageFileChecksum(name string) []byte {
-	img, _ := imdb.getImageForRead(name)
+	img, _ := imdb.getImageForRead(name, false)
 	if img != nil {
 		return img.fileChecksum
 	}
@@ -512,12 +575,19 @@ func (imdb *ImageDataBase) getImageFileChecksum(name string) []byte {
 
 // getImageForRead will return an image for read-only purposes. It returns
 // nil, nil if the image does not exist or is being deleted.
+// If makeCopy is true, a copy of *image.Image is made, so that mutable fields
+// like ExpiresAt do not change.
 // It will grab and release the lock.
-func (imdb *ImageDataBase) getImageForRead(name string) (
+func (imdb *ImageDataBase) getImageForRead(name string, makeCopy bool) (
 	*imageType, *image.Image) {
 	imdb.RLock()
 	defer imdb.RUnlock()
-	return imdb.getImageForReadWithLock(name)
+	img, imag := imdb.getImageForReadWithLock(name)
+	if !makeCopy || imag == nil {
+		return img, imag
+	}
+	imagCopy := *imag
+	return img, &imagCopy
 }
 
 // getImageForReadWithLock will return an image for read-only purposes. It
@@ -561,7 +631,7 @@ func (imdb *ImageDataBase) getImageWithLock(name string) (
 
 func (imdb *ImageDataBase) getImageComputedFiles(name string) (
 	[]filesystem.ComputedFile, bool) {
-	img, _ := imdb.getImageForRead(name)
+	img, _ := imdb.getImageForRead(name, false)
 	if img == nil {
 		return nil, false
 	}
@@ -605,7 +675,7 @@ func (imdb *ImageDataBase) getImageInodes(imageName string,
 }
 
 func (imdb *ImageDataBase) getImageUsageEstimate(name string) (uint64, bool) {
-	img, _ := imdb.getImageForRead(name)
+	img, _ := imdb.getImageForRead(name, false)
 	if img == nil {
 		return 0, false
 	}
@@ -691,6 +761,9 @@ func newDirectoryMatcher(directoryName string) func(name string) bool {
 
 func (imdb *ImageDataBase) makeDirectory(directory image.Directory,
 	authInfo *srpc.AuthInformation, userRpc bool) error {
+	if path.Clean(directory.Name) != directory.Name {
+		return errors.New("name is not clean")
+	}
 	imdb.Lock()
 	defer imdb.Unlock()
 	return imdb.makeDirectoryWithLock(directory, authInfo, userRpc)
@@ -698,8 +771,11 @@ func (imdb *ImageDataBase) makeDirectory(directory image.Directory,
 
 func (imdb *ImageDataBase) makeDirectoryAll(dirname string,
 	authInfo *srpc.AuthInformation) error {
-	if dirname == "." {
-		return errors.New("cannot create root directory")
+	if path.Clean(dirname) != dirname {
+		return errors.New("name is not clean")
+	}
+	if err := validateName(dirname); err != nil {
+		return err
 	}
 	imdb.Lock()
 	defer imdb.Unlock()
@@ -724,6 +800,11 @@ func (imdb *ImageDataBase) makeDirectoryAllRecurse(dirname string,
 
 func (imdb *ImageDataBase) makeDirectoryWithLock(directory image.Directory,
 	authInfo *srpc.AuthInformation, userRpc bool) error {
+	if !userRpc && directory.Name == "." {
+		// OK: needed for replication.
+	} else if err := validateName(directory.Name); err != nil {
+		return err
+	}
 	directory.Name = filepath.Clean(directory.Name)
 	pathname := filepath.Join(imdb.BaseDirectory, directory.Name)
 	oldDirectoryMetadata, ok := imdb.directoryMap[directory.Name]
@@ -796,14 +877,23 @@ func (imdb *ImageDataBase) restoreImageFromArchive(
 	if err != nil {
 		return err
 	}
-	archive := bytes.NewReader(req.ArchiveData)
 	mac := hmac.New(sha512.New, secret)
+	if len(req.ArchiveData) <= mac.Size() {
+		return errors.New("archive too short")
+	}
+	payload := req.ArchiveData[:len(req.ArchiveData)-mac.Size()]
+	providedMac := req.ArchiveData[len(req.ArchiveData)-mac.Size():]
+	mac.Write(payload)
+	expectedMac := mac.Sum(nil)
 	var imageArchive proto.ImageArchive
-	err = gob.NewDecoder(io.TeeReader(archive, mac)).Decode(&imageArchive)
+	err = gob.NewDecoder(bytes.NewReader(payload)).Decode(&imageArchive)
 	if err != nil {
 		return err
 	}
 	img := &imageArchive.Image
+	if err := img.FileSystem.RebuildInodePointers(); err != nil {
+		return err
+	}
 	if err := img.Verify(); err != nil {
 		return err
 	}
@@ -831,11 +921,6 @@ func (imdb *ImageDataBase) restoreImageFromArchive(
 			imdb.Unlock()
 		}
 	}()
-	providedMac, err := io.ReadAll(archive)
-	if err != nil {
-		return err
-	}
-	expectedMac := mac.Sum(nil)
 	checksumMatches := hmac.Equal(providedMac, expectedMac)
 	if !checksumMatches {
 		img.CreatedBy = authInfo.Username

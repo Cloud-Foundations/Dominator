@@ -96,6 +96,13 @@ func (imdb *ImageDataBase) ChangeImageExpiration(name string,
 	return imdb.changeImageExpiration(name, expiresAt, authInfo)
 }
 
+// CheckAddAllowed returns an error if an image with the specified name cannot
+// be added using the specified authentication information.
+func (imdb *ImageDataBase) CheckAddAllowed(img *image.Image, name string,
+	authInfo *srpc.AuthInformation) error {
+	return imdb.checkAddAllowed(img, name, authInfo)
+}
+
 func (imdb *ImageDataBase) CheckDirectory(name string) bool {
 	return imdb.checkDirectory(name)
 }
@@ -149,7 +156,7 @@ func (imdb *ImageDataBase) FindLatestImage(
 }
 
 func (imdb *ImageDataBase) GetImage(name string) *image.Image {
-	_, img := imdb.getImageForRead(name)
+	_, img := imdb.getImageForRead(name, true)
 	return img
 }
 

@@ -27,11 +27,19 @@ func (t *srpcType) GetImage(conn *srpc.Conn,
 	addCh := t.imageDataBase.RegisterAddNotifier()
 	defer func() {
 		t.imageDataBase.UnregisterAddNotifier(addCh)
-		select {
-		case <-addCh:
-		default:
+		for {
+			select {
+			case <-addCh:
+			default:
+				return
+			}
 		}
 	}()
+	response.Image, response.InformationDatabaseURL = t.getImageNow(request)
+	*reply = response
+	if response.Image != nil {
+		return nil
+	}
 	timer := time.NewTimer(request.Timeout)
 	for {
 		select {
@@ -74,7 +82,7 @@ func (t *srpcType) getImageNow(
 	builder := &strings.Builder{}
 	err := t.informationDatabaseTemplate.Execute(builder, data)
 	if err != nil {
-		t.logger.Printf("%s: error executing template%s\n", err)
+		t.logger.Printf("error executing template: %s\n", err)
 		return &img, ""
 	} else {
 		return &img, builder.String()
