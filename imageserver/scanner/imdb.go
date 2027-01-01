@@ -47,6 +47,9 @@ func validateName(name string) error {
 	if leafName[len(leafName)-1] == '~' {
 		return errors.New("name cannot end with '~'")
 	}
+	if strings.ContainsRune(name, '\n') {
+		return errors.New("name cannot contain newline")
+	}
 	return nil
 }
 
@@ -888,6 +891,9 @@ func (imdb *ImageDataBase) restoreImageFromArchive(
 		return err
 	}
 	img := &imageArchive.Image
+	if err := img.FileSystem.RebuildInodePointers(); err != nil {
+		return err
+	}
 	if err := img.Verify(); err != nil {
 		return err
 	}

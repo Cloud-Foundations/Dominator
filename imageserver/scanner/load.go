@@ -185,7 +185,9 @@ func (imdb *ImageDataBase) loadFile(filename string) error {
 			return err
 		}
 	}
-	img.FileSystem.RebuildInodePointers()
+	if err := img.FileSystem.RebuildInodePointers(); err != nil {
+		return err
+	}
 	if err := img.Verify(); err != nil {
 		return err
 	}
