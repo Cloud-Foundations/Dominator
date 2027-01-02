@@ -125,7 +125,7 @@ func (s state) showImageHandler(w http.ResponseWriter, req *http.Request) {
 		builder := &strings.Builder{}
 		err := s.informationDatabaseTemplate.Execute(builder, data)
 		if err != nil {
-			s.logger.Printf("%s: error executing template%s\n", err)
+			s.logger.Printf("error executing template: %s\n", err)
 		} else {
 			fmt.Fprintf(writer,
 				"External information <a href=\"%s\">link</a><br>\n",

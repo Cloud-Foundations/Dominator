@@ -16,7 +16,5 @@ func listObject(writer io.Writer, objSrv objectserver.ObjectServer,
 		return
 	}
 	defer reader.Close()
-	fmt.Fprintln(writer, "<pre>")
 	io.Copy(writer, reader)
-	fmt.Fprintln(writer, "</pre>")
 }
