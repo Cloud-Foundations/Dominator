@@ -8,12 +8,10 @@ import (
 
 func (s state) listReleaseNotesHandler(w http.ResponseWriter,
 	req *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	writer := bufio.NewWriter(w)
 	defer writer.Flush()
 	imageName := req.URL.RawQuery
-	fmt.Fprintf(writer, "<title>image %s</title>\n", imageName)
-	fmt.Fprintln(writer, "<body>")
-	fmt.Fprintln(writer, "<h3>")
 	image := s.imageDataBase.GetImage(imageName)
 	if image == nil {
 		fmt.Fprintf(writer, "Image: %s UNKNOWN!\n", imageName)
@@ -27,8 +25,6 @@ func (s state) listReleaseNotesHandler(w http.ResponseWriter,
 		fmt.Fprintf(writer, "No release notes data for image: %s\n", imageName)
 		return
 	}
-	fmt.Fprintf(writer, "Release notes for image: %s<br>\n", imageName)
-	fmt.Fprintln(writer, "</h3>")
+	fmt.Fprintf(writer, "Release notes for image: %s\n\n", imageName)
 	listObject(writer, s.objectServer, image.ReleaseNotes.Object)
-	fmt.Fprintln(writer, "</body>")
 }
