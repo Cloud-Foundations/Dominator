@@ -9,15 +9,14 @@ import (
 )
 
 func (s state) getObjectHandler(w http.ResponseWriter, req *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	var hashVal hash.Hash
 	if err := hashVal.UnmarshalText([]byte(req.URL.RawQuery)); err != nil {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 	size, readCloser, err := s.objectServer.GetObject(hashVal)
 	if err != nil {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}

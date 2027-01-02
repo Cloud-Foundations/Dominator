@@ -7,12 +7,10 @@ import (
 )
 
 func (s state) listBuildLogHandler(w http.ResponseWriter, req *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	writer := bufio.NewWriter(w)
 	defer writer.Flush()
 	imageName := req.URL.RawQuery
-	fmt.Fprintf(writer, "<title>image %s</title>\n", imageName)
-	fmt.Fprintln(writer, "<body>")
-	fmt.Fprintln(writer, "<h3>")
 	image := s.imageDataBase.GetImage(imageName)
 	if image == nil {
 		fmt.Fprintf(writer, "Image: %s UNKNOWN!\n", imageName)
@@ -26,8 +24,6 @@ func (s state) listBuildLogHandler(w http.ResponseWriter, req *http.Request) {
 		fmt.Fprintf(writer, "No build log data for image: %s\n", imageName)
 		return
 	}
-	fmt.Fprintf(writer, "Build log for image: %s<br>\n", imageName)
-	fmt.Fprintln(writer, "</h3>")
+	fmt.Fprintf(writer, "Build log for image: %s\n\n", imageName)
 	listObject(writer, s.objectServer, image.BuildLog.Object)
-	fmt.Fprintln(writer, "</body>")
 }
